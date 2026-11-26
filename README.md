@@ -35,6 +35,7 @@ The extension uses Manifest V3 and requests no browser permissions. See the offi
 - Create, rename, and delete multiple to-do lists. Add, edit, complete, and remove tasks.
 - Settings control clock placement, to-do placement, background dimming, and optional interface elements.
 - Tasks and settings persist in `localStorage` and update between open tabs of the same origin.
+- Independently built local plugins can add panels and optional widgets. Shared data sources support multiple named connections.
 
 The initial photo provider cycles through eight curated, bundled photographs, repeating every eight days. It does not fetch a new photograph from a live service every day. Bundling keeps the baseline usable offline and requires no API key. Photo provenance is recorded in [background credits](public/backgrounds/CREDITS.md).
 
@@ -48,7 +49,23 @@ npm run check
 
 `npm run check` runs the tests and production build. The build also checks TypeScript and verifies the extension artifact. You can run `npm test` or `npm run typecheck` individually during development.
 
-Tests cover saved state, daily photo selection, list and task interactions, clock and layout preferences, photo details, and panel focus behavior. The extension verifier inspects the production manifest, entry point, bundled scripts and styles, icon dimensions, and background assets. Loading the built `dist` folder in Chrome and Edge is the final check for browser-specific extension behavior.
+Tests cover the existing workspace interactions plus plugin cleanup, retained plugin data, shared connection requests, and connection invalidation. The extension verifier inspects the production manifest, scripts/styles, icons, backgrounds, and installed local packages. Loading the built `dist` folder in Chrome and Edge is the final check for browser-specific extension behavior.
+
+## Local plugins
+
+Build and install the included examples independently of Frogpond core:
+
+```sh
+npm run build
+npm run examples:build
+npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
+```
+
+Reload the unpacked extension, then use **Customize** to enable plugins, show their widgets, and configure connections. Packages start disabled. Pinned links provides a useful panel and optional compact widget; the demo packages show two plugins sharing a connection while also using a second connection to the same source. Live GitHub and Azure DevOps adapters remain future additions.
+
+Your private packages can live outside this repository. Installing or updating a compatible compiled package does not rebuild the core application. The installer keeps a gitignored local copy and restores it whenever you build Frogpond. Browser-saved data survives disabling or removing a package and reinstalling its compatible ID.
+
+See the [plugin and data-source authoring guide](docs/PLUGIN_AUTHORING.md) for the SDK, package format, installation commands, and examples. These are trusted local packages; credential separation in the SDK is not a security sandbox.
 
 ## Extend the project
 
@@ -61,10 +78,13 @@ The interface is split into Vue components, reusable composables, and a photo se
 | `src/composables/useWorkspace.ts` | Versioned settings, list/task actions, and persistence |
 | `src/composables/useClock.ts` | Local time, date, and greeting |
 | `src/services/photos.ts` | Photo metadata and deterministic daily selection |
+| `src/plugins/` | Version-1 SDK, local package loading, lifecycle, scoped storage, and shared connections |
+| `examples/` | Separately built pinned links, demo source, and two demo consumers |
+| `scripts/addons.mjs` | Durable local package installation, removal, and restore |
 | `src/types.ts` | Shared state types |
 | `public/manifest.json` | Chrome/Edge extension configuration |
 
-To add a widget, create a Vue component in `src/components`, add it to `App.vue`, and add typed persisted preferences only if it needs them. Existing placement settings are presets; arbitrary drag-and-drop layout is a future enhancement.
+For new optional panels, widgets, or integrations, start with an independent package from the authoring guide. Core features can still use components and composables directly. Placement settings are presets; arbitrary drag-and-drop layout is a future enhancement.
 
 To expand photography, add verified photos and attribution to the catalog. A future live provider can replace the selection service with a fetched daily photo plus a bundled fallback. Keep provider credentials out of shipped browser code; services requiring a secret need a server-side proxy.
 

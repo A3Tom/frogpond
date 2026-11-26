@@ -1,0 +1,14 @@
+{
+  "id": "demo.source",
+  "kind": "data-source",
+  "name": "Demo workspace",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "capabilities": ["items"],
+  "fields": [
+    { "key": "team", "label": "Team", "type": "text", "required": true, "default": "Engineering" },
+    { "key": "delay", "label": "Response delay (milliseconds)", "type": "text", "default": "150" },
+    { "key": "fail", "label": "Simulate failure (true/false)", "type": "text", "default": "false" }
+  ]
+}

@@ -6,13 +6,31 @@ import PhotoBackground from './components/PhotoBackground.vue'
 import PhotoDetails from './components/PhotoDetails.vue'
 import TodoPanel from './components/TodoPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import PanelShell from './components/PanelShell.vue'
+import PluginView from './components/PluginView.vue'
+import PluginManager from './components/PluginManager.vue'
+import ConnectionManager from './components/ConnectionManager.vue'
+import { createPluginRuntime } from './plugins/runtime'
+import type { Side } from './plugins/sdk'
 import { useWorkspace } from './composables/useWorkspace'
 import { useClock } from './composables/useClock'
 import { getDailyPhoto, type BackgroundPhoto } from './services/photos'
 
 const { state, storageError, updateSettings, resetPhotoOffset, nextPhoto } = useWorkspace()
 const { now, time, period, dateLabel, greeting, dateKey } = useClock(() => state.settings)
-const panel = ref<'photo' | 'todos' | 'settings' | null>(null)
+type Panel = 'photo' | 'todos' | 'settings' | `plugin:${string}` | `configure:${string}`
+const panel = ref<Panel | null>(null)
+const plugins = createPluginRuntime()
+const { plugins: installedPlugins, sources, preferences, issues, broker, error: pluginError } = plugins
+const panelPlugin = computed(() => {
+  if (!panel.value?.startsWith('plugin:') && !panel.value?.startsWith('configure:')) return undefined
+  const id = panel.value.slice(panel.value.indexOf(':') + 1)
+  return installedPlugins.value.find(plugin => plugin.id === id && preferences[id]?.enabled)
+})
+const pluginPanels = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && plugin.views.panel))
+const widgetPlugins = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && preferences[plugin.id]?.widget && plugin.views.widget))
+const widgetSides: Side[] = ['left', 'right']
+watch(panelPlugin, (plugin) => { if (!plugin && (panel.value?.startsWith('plugin:') || panel.value?.startsWith('configure:'))) closePanel() })
 const surface = ref<HTMLElement>()
 let lastTrigger: HTMLElement | null = null
 const fallback = ref<BackgroundPhoto | null>(null)
@@ -32,16 +50,17 @@ const thoughts = [
   'Find your own pace, and enjoy the view.',
 ]
 const thought = computed(() => thoughts[Number(dateKey.value.replaceAll('-', '')) % thoughts.length])
-async function togglePanel(name: NonNullable<typeof panel.value>, event: MouseEvent) {
+async function togglePanel(name: Panel, event?: Event) {
   if (panel.value === name) { closePanel(); return }
-  lastTrigger = event.currentTarget as HTMLElement
+  lastTrigger = (event?.currentTarget as HTMLElement | undefined) ?? (document.activeElement as HTMLElement | null)
   panel.value = name
   await nextTick()
   surface.value?.querySelector<HTMLElement>('.panel-shell button')?.focus({ preventScroll: true })
 }
 function closePanel() {
   panel.value = null
-  lastTrigger?.focus({ preventScroll: true })
+  const trigger = lastTrigger?.isConnected ? lastTrigger : surface.value?.querySelector<HTMLElement>('.customize-button')
+  trigger?.focus({ preventScroll: true })
 }
 function handlePointer(event: PointerEvent) {
   const target = event.target as HTMLElement
@@ -49,8 +68,13 @@ function handlePointer(event: PointerEvent) {
 }
 function handleKey(event: KeyboardEvent) { if (event.key === 'Escape' && panel.value) closePanel() }
 function todaysPhoto() { state.photoOffset = 0; state.photoDate = dateKey.value }
-onMounted(() => { document.addEventListener('pointerdown', handlePointer); document.addEventListener('keydown', handleKey) })
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointer); document.removeEventListener('keydown', handleKey) })
+plugins.setPanelHandler(id => { if (panel.value !== `plugin:${id}`) void togglePanel(`plugin:${id}`) })
+onMounted(() => {
+  document.addEventListener('pointerdown', handlePointer); document.addEventListener('keydown', handleKey)
+  // Catalog and optional packages follow the baseline render; no addition delays the clock.
+  void plugins.initialize()
+})
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointer); document.removeEventListener('keydown', handleKey); plugins.dispose() })
 </script>
 
 <template>
@@ -63,9 +87,30 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
 
     <ClockWidget :time="time" :period="period" :date-label="dateLabel" :greeting="greeting" :settings="state.settings" />
 
+    <div v-if="widgetPlugins.length" class="plugin-widgets">
+      <div v-for="side in widgetSides" :key="side" class="widget-column" :class="`widget-column--${side}`">
+        <section v-for="plugin in widgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="`plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
+          <header><h2>{{ plugin.name }}</h2><button v-if="plugin.views.panel" class="text-button" type="button" :aria-label="`Open ${plugin.name}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">Open</button></header>
+          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" />
+        </section>
+      </div>
+    </div>
+    <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
+      <button v-for="plugin in pluginPanels" :key="plugin.id" class="chrome-button" type="button" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">{{ plugin.name }}</button>
+    </nav>
+
     <Transition name="panel"><PhotoDetails v-if="panel === 'photo'" id="photo-panel" :photo="photo" @close="closePanel" @next="nextPhoto" @daily="todaysPhoto" /></Transition>
     <Transition name="panel"><TodoPanel v-if="panel === 'todos' && state.settings.showTodos" id="todo-panel" @close="closePanel" /></Transition>
-    <Transition name="panel"><SettingsPanel v-if="panel === 'settings'" id="settings-panel" :settings="state.settings" @close="closePanel" @update="updateSettings" /></Transition>
+    <Transition name="panel"><SettingsPanel v-if="panel === 'settings'" id="settings-panel" :settings="state.settings" @close="closePanel" @update="updateSettings">
+      <p v-if="pluginError" class="fp-error" role="status">{{ pluginError }}</p>
+      <PluginManager :plugins="installedPlugins" :sources="sources" :preferences="preferences" :issues="issues" :broker="broker" @update="plugins.updatePreferences" @configure="togglePanel(`configure:${$event}`)" />
+      <ConnectionManager :sources="sources" :broker="broker" />
+    </SettingsPanel></Transition>
+    <Transition name="panel">
+      <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" @close="closePanel">
+        <PluginView :runtime="plugins" :plugin-id="panelPlugin.id" :kind="panel?.startsWith('configure:') ? 'settings' : 'panel'" />
+      </PanelShell>
+    </Transition>
 
     <p v-if="storageError" class="storage-notice" role="status"><AppIcon name="info" :size="16" />{{ storageError }}</p>
     <footer class="page-footer">

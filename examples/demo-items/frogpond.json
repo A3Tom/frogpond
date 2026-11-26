@@ -1,0 +1,10 @@
+{
+  "id": "demo.items",
+  "kind": "plugin",
+  "name": "Demo items",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "views": { "panel": { "sizes": ["regular", "wide"], "positions": ["left", "right"] }, "settings": true },
+  "requires": [{ "sourceId": "demo.source", "capability": "items" }]
+}

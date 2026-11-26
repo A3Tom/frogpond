@@ -1,12 +1,26 @@
 # FROG-001 — Local plugin and data-source framework — Implementation Plan
 
-> **Status:** Ready for MVP implementation; verify local loading in milestone 1 before expanding it.
+> **Status:** MVP implemented on 2026-11-26. Unpacked Chromium verification passed; branded Chrome and Edge checks remain unverified in this environment.
 > **Authoritative docs:** [PRD](PRD.md) · [Project standards and setup](../../../README.md).
 > **Delivery:** One plan, three runnable milestones. Implement directly from this document; no tickets or additional phase plans are needed.
 
 ## Feature Description
 
 Add independently built local plugins and data sources to unpacked Frogpond. Plugins supply panels and optional widgets using Frogpond's visual treatment. Multiple named connections to each data source can be shared between plugins. Deliver a useful pinned-links plugin and a deterministic sample integration that proves connection sharing without needing GitHub or Azure DevOps credentials.
+
+## Implementation result
+
+All three milestones are implemented. The [authoring guide](../../PLUGIN_AUTHORING.md) covers the version-1 SDK, independent builds, local installation, removal, and automatic restoration after a core build. The four separately built examples are pinned links, a demo source, an item panel, and a summary widget. Each plugin starts disabled and has one configured instance per profile.
+
+Validation on 2026-11-26:
+
+- `npm run check`: 22 tests passed, including the original 16; TypeScript, production build, and extension verification passed.
+- `npm run examples:build`: all four independent packages passed strict type checking and compilation.
+- Unpacked Chromium **156.0.8078.4** loaded a precompiled private Vue root and a separately built source under the extension CSP. Extension-origin local storage and Web Locks worked. Updating/reinstalling a package changed its loaded export while core JS/CSS hashes remained unchanged.
+- The browser smoke sequence verified enabling, panel/widget rendering, pinned-link create/edit/delete and shared widget updates, disable retention, two named connections, two plugins sharing one connection, and a real concurrent cache miss across two tabs producing one source read. Rename preserved bindings; a failed Platform connection left Engineering usable.
+- Removing/reinstalling pinned links retained its data without changing core bundles. A normal core build restored all installed packages and retained the saved links. Narrow and short windows were checked; the smoke sequence produced no browser console errors.
+
+Chrome and Edge binaries are unavailable here, so their branded-browser checks have **not** been claimed as passed. Reload the unpacked extension in those browsers for the remaining smoke check. Live GitHub/DevOps integrations and provider-specific authentication remain outside this MVP. No tickets, backend, service worker, polling system, or new test platform were added.
 
 ## Scope
 

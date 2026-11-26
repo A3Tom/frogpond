@@ -1,0 +1,10 @@
+{
+  "id": "demo.summary",
+  "kind": "plugin",
+  "name": "Demo summary",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "views": { "widget": { "sizes": ["compact", "regular"], "positions": ["left", "right"] }, "settings": true },
+  "requires": [{ "sourceId": "demo.source", "capability": "items" }]
+}

@@ -1,0 +1,202 @@
+import { computed, reactive, ref } from 'vue'
+import { importPackage, loadCatalog, loadSource, packageUrl } from './catalog'
+import { ConnectionBroker } from './connections'
+import { PREFIX, readRecord, storageAvailable, subscribeRecords, writeRecord } from './records'
+import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PluginContext, PluginInstance, PluginModule, PluginPreferences, ViewKind } from './sdk'
+
+export function createPluginRuntime() {
+  const packages = ref<InstalledPackage[]>([])
+  const preferences = reactive<Record<string, PluginPreferences>>({})
+  const issues = reactive<Record<string, string>>({})
+  const error = ref('')
+  const ready = ref(false)
+  const plugins = computed(() => packages.value.filter((pkg): pkg is InstalledPlugin => pkg.kind === 'plugin'))
+  const sources = computed(() => packages.value.filter((pkg): pkg is InstalledSource => pkg.kind === 'data-source'))
+  const broker = new ConnectionBroker(() => sources.value, loadSource)
+  const activations = new Map<string, { controller: AbortController; pending: Promise<PluginInstance>; cleanups: Set<Dispose>; styles: HTMLLinkElement[] }>()
+  let onOpenPanel: (id: string) => void = () => {}
+  let stopped = false
+  let initializing: Promise<void> | undefined
+
+  function defaults(plugin?: InstalledPlugin): PluginPreferences {
+    return { version: 1, enabled: false, widget: false,
+      panelSide: plugin?.views.panel?.positions[0] ?? 'right', widgetSide: plugin?.views.widget?.positions[0] ?? 'left',
+      panelSize: plugin?.views.panel?.sizes[0] ?? 'regular', widgetSize: plugin?.views.widget?.sizes[0] ?? 'compact', connectionIds: [] }
+  }
+  function readPreferences(id: string): PluginPreferences {
+    const saved = readRecord<PluginPreferences>(`preferences.${id}`)
+    const plugin = plugins.value.find(pkg => pkg.id === id)
+    if (!saved) return defaults(plugin)
+    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
+    const pref = { ...defaults(plugin), ...saved }
+    // Compatible package updates may narrow their supported sizes or placement.
+    if (plugin?.views.panel) {
+      if (!plugin.views.panel.positions.includes(pref.panelSide)) pref.panelSide = plugin.views.panel.positions[0]!
+      if (!plugin.views.panel.sizes.includes(pref.panelSize)) pref.panelSize = plugin.views.panel.sizes[0]!
+    }
+    if (plugin?.views.widget) {
+      if (!plugin.views.widget.positions.includes(pref.widgetSide)) pref.widgetSide = plugin.views.widget.positions[0]!
+      if (!plugin.views.widget.sizes.includes(pref.widgetSize)) pref.widgetSize = plugin.views.widget.sizes[0]!
+    }
+    return pref
+  }
+  function restorePreferences(id: string) {
+    try {
+      const previous = preferences[id]
+      const pref = readPreferences(id)
+      preferences[id] = pref
+      if (previous?.enabled && !pref.enabled) deactivate(id)
+    } catch (cause) { deactivate(id); issues[id] = message(cause); preferences[id] = defaults() }
+  }
+  const unsubscribe = subscribeRecords(key => {
+    if (key === null) {
+      for (const id of Object.keys(preferences)) { deactivate(id); restorePreferences(id) }
+    } else if (key.startsWith(PREFIX + 'preferences.')) restorePreferences(key.slice((PREFIX + 'preferences.').length))
+  })
+  function updatePreferences(id: string, patch: Partial<PluginPreferences>) {
+    try {
+      // Read before every edit so different fields saved in another tab are retained.
+      const saved = readPreferences(id)
+      writeRecord(`preferences.${id}`, { ...saved, ...patch, version: 1 })
+      if ('enabled' in patch) delete issues[id]
+    } catch (cause) { issues[id] = message(cause) }
+  }
+  async function initialize() {
+    if (initializing) return initializing
+    initializing = (async () => {
+      try {
+        const catalog = await loadCatalog()
+        if (stopped) return
+        packages.value = catalog.packages
+        for (const plugin of plugins.value) restorePreferences(plugin.id)
+        // Retain removed packages as visible local records, without running them.
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i)
+          if (key?.startsWith(PREFIX + 'preferences.')) {
+            const id = key.slice((PREFIX + 'preferences.').length)
+            if (!preferences[id]) restorePreferences(id)
+          }
+        }
+        if (!storageAvailable() || !navigator.locks?.request) error.value = 'Shared connections require browser-local storage and Web Locks. This browser cannot provide them.'
+      } catch (cause) { if (!stopped) error.value = message(cause) }
+      finally { ready.value = true }
+    })()
+    return initializing
+  }
+  function message(cause: unknown): string { return cause instanceof Error ? cause.message : 'This local package could not be loaded.' }
+  function deactivate(id: string) {
+    const active = activations.get(id)
+    if (!active) return
+    activations.delete(id)
+    active.controller.abort()
+    for (const cleanup of active.cleanups) { try { cleanup() } catch { /* Dispose the remaining views. */ } }
+    active.cleanups.clear()
+    active.pending.then(instance => { try { instance.dispose?.() } catch { /* Already inactive. */ } }, () => {})
+    for (const style of active.styles) style.remove()
+  }
+  function activate(plugin: InstalledPlugin) {
+    const existing = activations.get(plugin.id)
+    if (existing) return existing
+    const controller = new AbortController()
+    const cleanups = new Set<Dispose>()
+    const guard = () => { if (controller.signal.aborted) throw new DOMException('Plugin is disabled.', 'AbortError') }
+    const subscribe = (listen: (cb: () => void) => Dispose, listener: () => void) => {
+      guard()
+      const remove = listen(() => {
+        if (!controller.signal.aborted) {
+          try { listener() } catch (cause) { issues[plugin.id] = message(cause) }
+        }
+      })
+      const dispose = () => { remove(); cleanups.delete(dispose) }
+      cleanups.add(dispose)
+      return dispose
+    }
+    const context: PluginContext = {
+      id: plugin.id, signal: controller.signal,
+      storage: {
+        read<T extends Json>(fallback: T): T {
+          guard()
+          const key = `plugin.${plugin.id}`
+          const saved = readRecord<T>(key)
+          return saved === null && localStorage.getItem(PREFIX + key) === null ? structuredClone(fallback) : saved as T
+        },
+        write(value) { guard(); writeRecord(`plugin.${plugin.id}`, value) },
+        subscribe(listener) { return subscribe(cb => subscribeRecords(key => { if (key === null || key === PREFIX + `plugin.${plugin.id}`) cb() }), listener) },
+      },
+      connections: {
+        list() {
+          guard()
+          const ids = preferences[plugin.id]?.connectionIds ?? []
+          return broker.safeList().filter(conn => ids.includes(conn.id) && plugin.requires?.some(req => req.sourceId === conn.sourceId))
+        },
+        subscribe(listener) { return subscribe(cb => subscribeRecords(key => { if (key === null || key.startsWith(PREFIX + 'connection.') || key === PREFIX + `preferences.${plugin.id}`) cb() }), listener) },
+      },
+      query(id, capability, params, options) {
+        guard()
+        const connection = broker.safeList().find(conn => conn.id === id)
+        if (!preferences[plugin.id]?.connectionIds.includes(id) || !plugin.requires?.some(req => req.sourceId === connection?.sourceId && req.capability === capability)) return Promise.resolve({ connectionId: id, status: 'error', error: 'Select a compatible connection in Customize.' })
+        return broker.query(id, capability, params, { ...options, signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal })
+      },
+      openPanel() { guard(); if (plugin.views.panel) onOpenPanel(plugin.id) },
+      reportError(cause) { issues[plugin.id] = message(cause) },
+    }
+    const styles = (plugin.styles ?? []).map(relative => {
+      const style = document.createElement('link')
+      style.rel = 'stylesheet'; style.href = `${packageUrl(plugin, relative)}?revision=${plugin.revision}`
+      document.head.append(style)
+      return style
+    })
+    const pending = (async () => {
+      const module = await importPackage(plugin) as PluginModule
+      guard()
+      if (typeof module.createPlugin !== 'function') throw new Error('Plugin does not export createPlugin().')
+      const instance = await module.createPlugin(context)
+      for (const kind of ['panel', 'widget', 'settings'] as const) {
+        if (!!plugin.views[kind] !== (typeof instance?.[kind] === 'function')) {
+          try { instance?.dispose?.() } catch { /* Preserve the useful contract error. */ }
+          throw new Error(`Plugin ${kind} view does not match its metadata.`)
+        }
+      }
+      return instance
+    })()
+    const active = { controller, pending, cleanups, styles }
+    activations.set(plugin.id, active)
+    pending.catch(cause => { if (!controller.signal.aborted) { issues[plugin.id] = message(cause); deactivate(plugin.id) } })
+    return active
+  }
+  async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void): Promise<Dispose> {
+    const plugin = plugins.value.find(pkg => pkg.id === id)
+    if (!plugin || !preferences[id]?.enabled) throw new Error('This plugin is unavailable or disabled.')
+    const active = activate(plugin)
+    const instance = await active.pending
+    const combined = AbortSignal.any([active.controller.signal, signal])
+    if (combined.aborted) return () => {}
+    let disposed = false
+    let cleanup: Dispose | undefined
+    const dispose = () => {
+      if (disposed) return
+      disposed = true
+      combined.removeEventListener('abort', dispose)
+      active.cleanups.delete(dispose)
+      try { cleanup?.() } catch (cause) { issues[id] = message(cause); onError?.(message(cause)) }
+      finally { element.replaceChildren() }
+    }
+    const fail = (cause: unknown) => { issues[id] = message(cause); dispose(); onError?.(message(cause)) }
+    active.cleanups.add(dispose)
+    combined.addEventListener('abort', dispose, { once: true })
+    try {
+      const result = await instance[kind]!(element, { kind, signal: combined, reportError: fail })
+      cleanup = result
+      // Disposal may occur while an asynchronous mount is in flight.
+      if (disposed) { cleanup(); element.replaceChildren() }
+      return dispose
+    } catch (cause) { fail(cause); throw cause }
+  }
+  function dispose() {
+    stopped = true; unsubscribe(); broker.dispose()
+    for (const id of activations.keys()) deactivate(id)
+  }
+  return { packages, plugins, sources, preferences, issues, error, ready, broker, initialize, updatePreferences, mount, dispose,
+    setPanelHandler(handler: (id: string) => void) { onOpenPanel = handler } }
+}
+export type PluginRuntime = ReturnType<typeof createPluginRuntime>

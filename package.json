@@ -8,7 +8,12 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "npm run typecheck && vite build && node scripts/verify-extension.mjs",
+    "build": "npm run typecheck && vite build && node scripts/addons.mjs restore && node scripts/verify-extension.mjs",
+    "examples:build": "vue-tsc --noEmit -p examples/tsconfig.json && node scripts/build-examples.mjs",
+    "addons:install": "node scripts/addons.mjs install",
+    "addons:remove": "node scripts/addons.mjs remove",
+    "addons:restore": "node scripts/addons.mjs restore",
+    "addons:list": "node scripts/addons.mjs list",
     "check": "npm run test && npm run build",
     "preview": "vite preview --host 127.0.0.1"
   },

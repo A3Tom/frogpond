@@ -1,0 +1,112 @@
+# Local Frogpond plugins and data sources
+
+Frogpond loads independently compiled packages from its unpacked extension directory. A **plugin** owns the content of its panel, widget, and optional configuration view. Frogpond owns their outer shell, placement, visibility, and connection selections. A **data source** provides capabilities, such as `items` or a future `pull-requests`. A **connection** is one named configuration of a source. Several plugins can share one connection, and a plugin can select several connections.
+
+These are trusted local packages running in the extension page. The SDK keeps credentials out of normal plugin APIs; it does not isolate hostile code. Source projects and installed packages stay on this machine. Browser data stays in the current profile. No marketplace, server, account sync, remote executable code, or core rebuild is involved in installing a compatible package.
+
+## Try the included examples
+
+Build the framework once, then build and install the separate examples:
+
+```sh
+npm run build
+npm run examples:build
+npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
+```
+
+Reload Frogpond on `chrome://extensions` or `edge://extensions`, then open a new tab. In **Customize**, enable Pinned links and optionally its widget. Its panel supports adding, editing, deleting, and opening named HTTP(S) links. A widget shows the first three links; **All links** opens its panel.
+
+For shared data, create two Demo workspace connections named Engineering and Platform, using those respective team values. Enable Demo items and Demo summary. Select Engineering and Platform for Demo items, and Engineering for Demo summary; enable its widget. The list and summary use the same `items` query with `{}` parameters, so the source read counter for Engineering agrees. Connections with overlapping item IDs remain separate. Refresh, rename a connection, or edit its failure field to `true` to see per-connection behaviour. The title filter in Configure belongs to its plugin and does not change the shared source query.
+
+## Install, update, remove, and restore
+
+```sh
+# Install any compiled package, including one outside this repository.
+npm run addons:install -- /absolute/path/to/my-private-plugin/dist
+
+# Rebuild only the changed example and reinstall it. Frogpond core is untouched.
+npm run examples:build -- pinned-links
+npm run addons:install -- examples/pinned-links/dist
+
+npm run addons:list
+npm run addons:remove -- pinned.links
+npm run addons:restore
+```
+
+Reload the extension after installing, updating, removing, or restoring packages. A package with the same ID replaces the installed version; a content hash changes its installed revision even if its informational version is unchanged. A batch with duplicate IDs is rejected. Invalid metadata, unsupported API versions, missing assets, path escapes, and symlinks are rejected before replacing a working package.
+
+The installer stores durable copies in the gitignored `.frogpond-addons/packages/` directory, then generates `dist/addons/catalog.json` and copies their assets into `dist/addons/<id>/`. Keep your private source project elsewhere if preferred. Do not commit private compiled packages or catalog copies. `npm run build` recreates `dist`, restores the durable packages, then verifies the whole extension. `addons:restore` alone restores an existing core build without compiling it. Do not edit the generated catalog by hand.
+
+Removing or disabling a plugin retains its browser-saved preferences and plugin data, so reinstalling the same compatible ID restores them. Uninstalling Frogpond or clearing its browser data removes that data. Package files and browser data are separate: back up private sources and durable packages yourself.
+
+The development server uses the empty public catalog. Use the built unpacked extension, or `npm run preview` after building and installing packages, to exercise installed packages.
+
+## Package format
+
+A compiled directory contains `frogpond.json`, an ES-module entry, and any local assets. For example:
+
+```json
+{
+  "id": "my.links",
+  "kind": "plugin",
+  "name": "My links",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "views": {
+    "panel": { "sizes": ["regular", "wide"], "positions": ["left", "right"] },
+    "widget": { "sizes": ["compact"], "positions": ["left", "right"] },
+    "settings": true
+  }
+}
+```
+
+IDs use lowercase letters, numbers, dots, underscores, and hyphens, beginning with a letter or number. Keep the ID stable to retain saved data. Asset path segments use letters, numbers, dots, underscores, and hyphens, without spaces. Optional `styles` is an array of relative CSS file paths; scope every selector to your plugin content. Do not restyle the page or load remote scripts. A plugin declares only views that its factory supplies. A widget-only plugin is supported. `requires` declares source capabilities, for example `[{ "sourceId": "demo.source", "capability": "items" }]`; Frogpond offers compatible connections in Customize.
+
+The authoritative API types are [src/plugins/sdk.ts](../src/plugins/sdk.ts). Type-only imports are erased during compilation. For a private project outside Frogpond, copy those version-1 types into your project and import them locally; there is no published SDK package in this MVP. Use plain JSON snapshots and callbacks across the boundary. Each plugin bundles its own Vue runtime and never receives host Vue refs or components.
+
+## Build your own plugin
+
+Copy `examples/pinned-links` and its small `examples/shared/mount.ts` helper as a starting point, or create a Vite library project with Vue. Change the ID, display name, supported views, and type import paths. Your project needs Vue, Vite, TypeScript, `vue-tsc`, and `@vitejs/plugin-vue`. Precompile `.vue` templates and bundle Vue rather than marking it external. A standalone Vite configuration can be:
+
+```ts
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+
+export default defineConfig({
+  base: './',
+  plugins: [vue()],
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+  build: {
+    target: 'es2022',
+    lib: { entry: 'index.ts', formats: ['es'], fileName: () => 'index.js' },
+    rollupOptions: { external: [] },
+  },
+})
+```
+
+Run your type check and Vite build, then copy `frogpond.json` into that output directory. If Vite emits CSS, declare the generated local file in `styles`. No bare module imports, runtime template compiler, `eval`, or `new Function` may remain in shipped code because the extension keeps its local-script CSP. The included [build script](../scripts/build-examples.mjs) uses this arrangement without adding dependencies.
+
+Export `createPlugin(context)`, returning any declared `panel`, `widget`, and `settings` mount functions. A mount receives the allocated content element and a view context. It returns an idempotent disposer that unmounts its private Vue app and releases subscriptions/listeners. The included [mount helper](../examples/shared/mount.ts) forwards Vue errors to the host with `app.config.errorHandler`, and unmounts when the view signal aborts. Host error boundaries do not cover a separate Vue root.
+
+Use `context.storage.read(fallback)`, `write(value)`, and `subscribe(listener)` for one plugin-scoped JSON record. Panel and widget share it, including changes in another tab. Return the unsubscribe callback during disposal. Data is versioned by the host envelope, while the plugin owns its own payload schema and any migration. Retain unsupported payloads and show an explanation instead of silently replacing them. Concurrent writes to the same plugin record use the last completed save; separate plugins cannot overwrite each other's records through this API.
+
+`context.openPanel()` opens the plugin's own panel. Put `data-panel-trigger` on a button that opens it, preserving the host's outside-click handling. Shared classes inside the view are `fp-stack`, `fp-row`, `fp-muted`, `fp-button`, `fp-input`, `fp-list`, `fp-card`, `fp-link`, `fp-error`, and `fp-label`. The host supplies muted text, spacing, borders, inputs, buttons, and existing theme tokens such as `--accent`, `--muted`, and `--line`. Scope custom stylesheet selectors beneath `[data-plugin="my.links"]`, replacing the ID with your own. Keep the photo and central clock visually dominant.
+
+## Add a data source
+
+Start with [demo-source](../examples/demo-source). Source metadata uses `kind: "data-source"`, a nonempty `capabilities` array, and `fields` containing text, URL, or secret setup fields. Each field has `key`, `label`, `type`, optional `required`, and optional non-secret `default`. Secret fields have no default. The host renders these fields and stores each connection independently with a stable ID and revision. Multiple connections to this source are supported.
+
+Export `createSource()`, returning `connect`, `query`, and an optional `disconnect` hook. Setup and queries receive that connection's non-secret config, separate credentials, and an abort signal. `connect` validates setup and optionally returns `{ credentials }`; `query` also receives `connectionId`, capability, and JSON parameters and returns JSON data. Throw an error with a useful message for an expected failure. Never put credentials in result objects, error messages, cache keys, or plugin data. The demo requires no authentication; selecting a real provider's authentication and storage model is later work. Local secret storage is not encrypted vault storage.
+
+Plugin views use `context.connections.list()` and `subscribe()` for selected safe connection IDs, labels, and statuses, then call `context.query(connectionId, capability, params, { signal: view.signal })`. They do not receive raw config or credentials. Include connection identity when grouping results: source item IDs may overlap across connections. The [demo view](../examples/shared/DemoView.vue) shows selection changes, independent failures, stale responses, manual refresh, and a per-plugin title filter.
+
+## Requests, cancellation, and refresh
+
+Reads happen when a view opens or its widget appears, plus explicit Refresh. There is no background polling. The host shares a 60-second result cache and coordinates equivalent reads with Web Locks, including across new tabs. Cache identity includes installed source content revision, connection ID/revision, capability, and canonical JSON parameters. Sorted object keys match; array order remains meaningful. If storage or Web Locks is unavailable, data features report the limitation rather than pretending to share requests.
+
+Pass `onStale` to receive expired cached data while a read is pending. A failure can retain that stale result alongside an error. For Refresh, pass `refresh: true` and the previously delivered `fetchedAt` as `seenAt`; concurrent refresh consumers reuse a newer equivalent result rather than making redundant reads. Different parameters or connections remain independent.
+
+Each view has an abort signal, and each plugin activation has one. Stop subscriptions, deliveries, and new work when they abort. Consumer cancellation does not cancel a read needed by another consumer: an already-started shared read may finish and cache, bounded by a separate 10-second source signal. Sources must honour that signal. Configuration/auth changes and Disconnect increment the connection revision; the host rejects late reads and late connection setup from an older revision. Disconnect clears credentials and private cached responses. Renaming keeps the ID and existing bindings.
+
+Real GitHub/DevOps adapters are separate future packages. Additional API hosts or browser APIs may need a deliberate edit to Frogpond's manifest and an extension reload. Do not promise that arbitrary new host access works without those permissions. This MVP's pinned links and deterministic demo source require none.

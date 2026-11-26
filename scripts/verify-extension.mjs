@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inspectPackage } from './addons.mjs'
 
 // Validate the actual production artifact that Chrome and Edge will load.
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -59,13 +60,24 @@ try {
   }
 
   const files = await filesBelow(dist)
+  const catalog = JSON.parse(await readFile(await localAsset('addons/catalog.json'), 'utf8'))
+  assert.equal(catalog.version, 1, 'Unsupported local package catalog')
+  assert(Array.isArray(catalog.packages), 'Invalid local package catalog')
+  const packageIds = new Set()
+  for (const pkg of catalog.packages) {
+    assert(!packageIds.has(pkg.id), 'Duplicate installed package ID')
+    packageIds.add(pkg.id)
+    assert.equal(pkg.path, `addons/${pkg.id}/`, 'Invalid installed package path')
+    const inspected = await inspectPackage(path.join(dist, pkg.path))
+    assert.deepEqual(pkg, inspected, `Installed package differs from catalog: ${pkg.id}`)
+  }
   for (const file of files.filter((entry) => entry.endsWith('.js'))) {
     const source = await readFile(file, 'utf8')
     assert(!/\beval\s*\(|\bnew\s+Function\s*\(/.test(source), `Dynamic evaluation in ${path.relative(dist, file)}`)
   }
   const photos = files.filter((entry) => /\.(?:avif|jpe?g|webp)$/i.test(entry))
   assert(photos.length > 0, 'No bundled background photos found')
-  console.log(`Extension verified: Manifest V3, local scripts/styles, 4 icons, ${photos.length} bundled photos.`)
+  console.log(`Extension verified: Manifest V3, local scripts/styles, 4 icons, ${photos.length} bundled photos, ${packageIds.size} local packages.`)
 } catch (error) {
   console.error(`Extension verification failed: ${error.message}`)
   console.error('Run npm run build to produce and verify the extension artifact.')

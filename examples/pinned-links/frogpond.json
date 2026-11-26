@@ -1,0 +1,13 @@
+{
+  "id": "pinned.links",
+  "kind": "plugin",
+  "name": "Pinned links",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "views": {
+    "panel": { "sizes": ["regular", "wide"], "positions": ["left", "right"] },
+    "widget": { "sizes": ["compact", "regular"], "positions": ["left", "right"] },
+    "settings": true
+  }
+}

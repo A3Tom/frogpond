@@ -39,6 +39,7 @@ const toggles = [
         <input id="photo-shade" class="shade-range" type="range" min="0" max="0.7" step="0.01" :value="settings.overlay" @input="updateOverlay" />
         <div class="range-labels"><span>Brighter</span><span>Darker</span></div>
       </div>
+      <slot />
       <p class="settings-footnote">Just yours. Your lists and preferences are saved in this browser.</p>
     </div>
   </PanelShell>
