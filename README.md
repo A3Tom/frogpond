@@ -67,6 +67,8 @@ Your private packages can live outside this repository. Installing or updating a
 
 See the [plugin and data-source authoring guide](docs/PLUGIN_AUTHORING.md) for the SDK, package format, installation commands, and examples. These are trusted local packages; credential separation in the SDK is not a security sandbox.
 
+To have an AI coding agent build a plugin, give it the [plugin agent guide](docs/PLUGIN_AGENT_GUIDE.md) and [SDK types](src/plugins/sdk.ts). The guide includes a task prompt, a standalone Vue/Vite starter, data-source integration rules, and a minimal verification checklist.
+
 ## Extend the project
 
 The interface is split into Vue components, reusable composables, and a photo service:

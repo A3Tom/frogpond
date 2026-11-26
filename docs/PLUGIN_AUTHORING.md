@@ -1,5 +1,7 @@
 # Local Frogpond plugins and data sources
 
+For an AI coding agent, use the [plugin agent guide](PLUGIN_AGENT_GUIDE.md). It includes a reusable task prompt, a complete standalone Vue/Vite starter, implementation rules, and a short validation workflow. This guide covers the package format and host behaviour in more detail.
+
 Frogpond loads independently compiled packages from its unpacked extension directory. A **plugin** owns the content of its panel, widget, and optional configuration view. Frogpond owns their outer shell, placement, visibility, and connection selections. A **data source** provides capabilities, such as `items` or a future `pull-requests`. A **connection** is one named configuration of a source. Several plugins can share one connection, and a plugin can select several connections.
 
 These are trusted local packages running in the extension page. The SDK keeps credentials out of normal plugin APIs; it does not isolate hostile code. Source projects and installed packages stay on this machine. Browser data stays in the current profile. No marketplace, server, account sync, remote executable code, or core rebuild is involved in installing a compatible package.
