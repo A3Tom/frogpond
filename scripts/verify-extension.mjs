@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Validate the actual production artifact that Chrome and Edge will load.
+const projectRoot = fileURLToPath(new URL('../', import.meta.url))
+const dist = path.join(projectRoot, 'dist')
+
+async function localAsset(relativePath) {
+  assert(typeof relativePath === 'string' && relativePath.length > 0, 'Missing asset path')
+  assert(!/^(?:[a-z]+:|\/\/)/i.test(relativePath), `Remote asset: ${relativePath}`)
+  const absolutePath = path.resolve(dist, relativePath)
+  assert(absolutePath.startsWith(`${dist}${path.sep}`), `Asset escapes dist: ${relativePath}`)
+  const details = await stat(absolutePath)
+  assert(details.isFile() && details.size > 0, `Missing or empty asset: ${relativePath}`)
+  return absolutePath
+}
+
+async function filesBelow(directory) {
+  const entries = await readdir(directory, { withFileTypes: true })
+  const results = await Promise.all(entries.map(async (entry) => {
+    const target = path.join(directory, entry.name)
+    return entry.isDirectory() ? filesBelow(target) : [target]
+  }))
+  return results.flat()
+}
+
+try {
+  const manifest = JSON.parse(await readFile(path.join(dist, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.manifest_version, 3, 'Use Manifest V3')
+  assert.equal(manifest.chrome_url_overrides?.newtab, 'index.html', 'Missing new-tab override')
+  assert.match(manifest.content_security_policy?.extension_pages ?? '', /script-src 'self'/)
+  assert(!/unsafe-eval|unsafe-inline|https?:/i.test(manifest.content_security_policy.extension_pages), 'Unsafe script policy')
+  assert.equal(manifest.permissions?.length ?? 0, 0, 'The baseline should not request permissions')
+  assert.equal(manifest.host_permissions?.length ?? 0, 0, 'The baseline should not request host access')
+
+  for (const size of ['16', '32', '48', '128']) {
+    const icon = await readFile(await localAsset(manifest.icons?.[size]))
+    assert.equal(icon.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${size}px icon must be PNG`)
+    assert.equal(icon.readUInt32BE(16), Number(size), `Wrong icon width for ${size}`)
+    assert.equal(icon.readUInt32BE(20), Number(size), `Wrong icon height for ${size}`)
+  }
+
+  const html = await readFile(await localAsset(manifest.chrome_url_overrides.newtab), 'utf8')
+  assert.match(html, /<title>[^<]+<\/title>/, 'The new tab needs a page title')
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  assert(scripts.length > 0, 'No application script found')
+  for (const [, attributes, inlineCode] of scripts) {
+    assert.equal(inlineCode.trim(), '', 'Inline scripts conflict with extension CSP')
+    const source = attributes.match(/\bsrc=["']([^"']+)["']/i)?.[1]
+    assert(source, 'Application scripts must have a local src')
+    await localAsset(source)
+  }
+  const styles = [...html.matchAll(/<link\b[^>]*\brel=["']stylesheet["'][^>]*>/gi)]
+  assert(styles.length > 0, 'No application stylesheet found')
+  for (const [tag] of styles) {
+    await localAsset(tag.match(/\bhref=["']([^"']+)["']/i)?.[1])
+  }
+
+  const files = await filesBelow(dist)
+  for (const file of files.filter((entry) => entry.endsWith('.js'))) {
+    const source = await readFile(file, 'utf8')
+    assert(!/\beval\s*\(|\bnew\s+Function\s*\(/.test(source), `Dynamic evaluation in ${path.relative(dist, file)}`)
+  }
+  const photos = files.filter((entry) => /\.(?:avif|jpe?g|webp)$/i.test(entry))
+  assert(photos.length > 0, 'No bundled background photos found')
+  console.log(`Extension verified: Manifest V3, local scripts/styles, 4 icons, ${photos.length} bundled photos.`)
+} catch (error) {
+  console.error(`Extension verification failed: ${error.message}`)
+  console.error('Run npm run build to produce and verify the extension artifact.')
+  process.exitCode = 1
+}
