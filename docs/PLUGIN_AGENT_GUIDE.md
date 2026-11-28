@@ -298,6 +298,7 @@ The output is a compiled package directory containing at least `dist/frogpond.js
 | `createPlugin(context)` | Runs lazily when a view is first needed. Return quickly; load data in a view. One activation can serve several mounts in one tab. Avoid work at module import time. |
 | `mount(element, view)` | Mount only inside `element`. A fresh private Vue app per mount is safe. Return an idempotent disposer, optionally through a promise. |
 | `view.kind` | Distinguishes `panel`, `widget`, and `settings`; it does not carry host layout preferences. |
+| Optional `view.setPanelActions(actions)` | Panel-only header icons beside Close. Pass fresh plain `PanelAction` descriptors (`id`, `label`, `icon: 'refresh'`, optional `disabled`, `onClick`) when state changes. Feature-detect for older hosts; keep an in-content fallback. The host clears actions on close/failure and ignores late updates after disposal. |
 | `view.signal` | Aborts when that view closes or its plugin is disabled. Stop view requests and deliveries; unsubscribe and unmount. Ignore late async results. |
 | `context.signal` / optional instance `dispose()` | Activation lifetime. Release any activation-wide resources when disabled or the host runtime is disposed. Closing a panel alone does not end activation. |
 | `view.reportError(error)` | Reports a fatal view failure to the host. Wire Vue's `app.config.errorHandler` to it. Render normal validation, empty states, and recoverable source errors inside the view. |

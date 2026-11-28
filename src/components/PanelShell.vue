@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
-defineProps<{ title: string; eyebrow?: string }>()
+import type { PanelAction } from '../plugins/sdk'
+defineProps<{ title: string; eyebrow?: string; actions?: PanelAction[] }>()
 defineEmits<{ close: [] }>()
 </script>
 
@@ -11,7 +12,10 @@ defineEmits<{ close: [] }>()
         <p v-if="eyebrow" class="eyebrow">{{ eyebrow }}</p>
         <h2>{{ title }}</h2>
       </div>
-      <button class="icon-button panel-close" type="button" :aria-label="`Close ${title.toLowerCase()}`" @click="$emit('close')"><AppIcon name="close" :size="19" /></button>
+      <div class="panel-header-actions">
+        <button v-for="action in actions" :key="action.id" class="icon-button panel-action" type="button" :aria-label="action.label" :title="action.label" :disabled="action.disabled" @click="action.onClick()"><AppIcon :name="action.icon" :size="19" /></button>
+        <button class="icon-button panel-close" type="button" :aria-label="`Close ${title.toLowerCase()}`" @click="$emit('close')"><AppIcon name="close" :size="19" /></button>
+      </div>
     </header>
     <slot />
   </section>

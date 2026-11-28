@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Dispose, InstalledPlugin, PluginContext } from '../src/plugins/sdk'
+import type { Dispose, InstalledPlugin, PanelAction, PluginContext, ViewContext } from '../src/plugins/sdk'
 
 const modules = vi.hoisted(() => ({ loadCatalog: vi.fn(), importPackage: vi.fn() }))
 vi.mock('../src/plugins/catalog', () => ({ ...modules, loadSource: vi.fn(), packageUrl: () => 'http://localhost/plugin.css' }))
@@ -84,6 +84,62 @@ describe('local plugin lifecycle', () => {
     dispose()
     expect(viewDisposed).toHaveBeenCalledTimes(1)
     expect(element.textContent).toBe('')
+  })
+
+  it('scopes header actions to panel mounts and ignores replaced or aborted callbacks', async () => {
+    const views: ViewContext[] = []
+    modules.importPackage.mockResolvedValue({ createPlugin: () => ({
+      panel: (_element: HTMLElement, view: ViewContext) => { views.push(view); return () => {} },
+      widget: (_element: HTMLElement, view: ViewContext) => { views.push(view); return () => {} },
+    }) })
+    await runtime.initialize()
+    runtime.updatePreferences(plugin.id, { enabled: true })
+    const publish = vi.fn<(actions: PanelAction[]) => void>()
+    const controller = new AbortController()
+    await runtime.mount(plugin.id, 'panel', document.createElement('div'), controller.signal, undefined, publish)
+    await runtime.mount(plugin.id, 'widget', document.createElement('div'), new AbortController().signal, undefined, publish)
+    expect(views[1]!.setPanelActions).toBeUndefined()
+    const click = vi.fn()
+    const action: PanelAction = { id: 'refresh', label: 'Refresh details', icon: 'refresh', onClick: click }
+    views[0]!.setPanelActions?.([action])
+    const replaced = publish.mock.lastCall![0][0]!
+    views[0]!.setPanelActions?.([{ ...action, disabled: true }])
+    await replaced.onClick()
+    await publish.mock.lastCall![0][0]!.onClick()
+    expect(click).not.toHaveBeenCalled()
+    views[0]!.setPanelActions?.([action])
+    const active = publish.mock.lastCall![0][0]!
+    await active.onClick()
+    expect(click).toHaveBeenCalledOnce()
+    controller.abort()
+    expect(publish.mock.lastCall![0]).toEqual([])
+    const deliveries = publish.mock.calls.length
+    views[0]!.setPanelActions?.([action])
+    await active.onClick()
+    expect(click).toHaveBeenCalledOnce()
+    expect(publish).toHaveBeenCalledTimes(deliveries)
+  })
+
+  it('clears actions and reports a rejected header action through the view error boundary', async () => {
+    const cleanup = vi.fn()
+    modules.importPackage.mockResolvedValue({ createPlugin: () => ({
+      panel: (element: HTMLElement, view: ViewContext) => {
+        element.textContent = 'Plugin content'
+        view.setPanelActions?.([{ id: 'refresh', label: 'Refresh details', icon: 'refresh', onClick: async () => { throw new Error('Refresh failed') } }])
+        return cleanup
+      }, widget: () => () => {},
+    }) })
+    await runtime.initialize()
+    runtime.updatePreferences(plugin.id, { enabled: true })
+    const element = document.createElement('div')
+    const publish = vi.fn<(actions: PanelAction[]) => void>()
+    const onError = vi.fn()
+    await runtime.mount(plugin.id, 'panel', element, new AbortController().signal, onError, publish)
+    await publish.mock.lastCall![0][0]!.onClick()
+    expect(onError).toHaveBeenCalledWith('Refresh failed')
+    expect(cleanup).toHaveBeenCalledOnce()
+    expect(element.textContent).toBe('')
+    expect(publish.mock.lastCall![0]).toEqual([])
   })
 
   it('hides an active plugin, disposes every view, and retains its data and choices for restore', async () => {

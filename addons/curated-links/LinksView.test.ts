@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Json, PluginContext, ViewContext } from '../../src/plugins/sdk'
+import type { Json, PanelAction, PluginContext, ViewContext } from '../../src/plugins/sdk'
 import type { PageDetails } from './browser'
 import { emptyCollection, readCollection, type LinkCollection } from './model'
 
@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; document.body.replaceChildren() })
 
-function setup(initial: Json = emptyCollection()) {
+function setup(initial: Json = emptyCollection(), setPanelActions?: ViewContext['setPanelActions']) {
   let saved = structuredClone(initial)
   let notify = () => {}
   const unsubscribe = vi.fn(() => { notify = () => {} })
@@ -34,7 +34,7 @@ function setup(initial: Json = emptyCollection()) {
     connections: { list: () => [], subscribe: () => () => {} },
     query: vi.fn(), openPanel: vi.fn(), reportError: vi.fn(),
   }
-  const view: ViewContext = { kind: 'panel', signal: controller.signal, reportError: vi.fn() }
+  const view: ViewContext = { kind: 'panel', signal: controller.signal, reportError: vi.fn(), setPanelActions }
   return {
     write, unsubscribe, view,
     saved: () => readCollection(saved),
@@ -100,6 +100,83 @@ function listHeading(view: VueWrapper, id: string) {
 }
 
 describe('curated links drawer', () => {
+  it('refreshes page details through the header action, disables it while reading, and clears it on close', async () => {
+    browser.pageDetailsAccess.mockResolvedValue('available')
+    browser.readPageDetails.mockResolvedValue({ title: 'Original title', faviconUrl: null })
+    let actions: PanelAction[] = []
+    const setPanelActions = vi.fn((next: PanelAction[]) => { actions = next })
+    const initial = { ...emptyCollection(), links: [{ id: 'one', name: '', url: 'https://example.com/', listId: null }] }
+    const state = setup(initial, setPanelActions)
+    const view = state.open()
+    await flushPromises()
+    expect(actions).toEqual([expect.objectContaining({ id: 'refresh-page-details', label: 'Refresh page details', icon: 'refresh', disabled: false })])
+    expect(view.find('[aria-label="Refresh page details"]').exists()).toBe(false)
+    expect(view.text()).not.toContain('Refresh page details')
+    expect(view.find('.cl-page-details').exists()).toBe(false)
+
+    let deliver: (value: PageDetails) => void = () => {}
+    browser.readPageDetails.mockReturnValueOnce(new Promise<PageDetails>(resolve => { deliver = resolve }))
+    const action = actions[0]!
+    const pending = action.onClick()
+    await flushPromises()
+    expect(actions[0]?.disabled).toBe(true)
+    expect(view.text()).toContain('Reading page details…')
+    expect(browser.readPageDetails).toHaveBeenCalledTimes(2)
+    deliver({ title: 'Updated title', faviconUrl: null })
+    await pending
+    await flushPromises()
+    expect(actions[0]?.disabled).toBe(false)
+    expect(view.text()).toContain('Updated title')
+    expect(state.write).not.toHaveBeenCalled()
+
+    view.unmount()
+    wrapper = undefined
+    expect(actions).toEqual([])
+    await action.onClick()
+    expect(browser.readPageDetails).toHaveBeenCalledTimes(2)
+  })
+
+  it('updates the header action when permissions change and hides it for incompatible saved data', async () => {
+    let actions: PanelAction[] = []
+    const state = setup(savedLinks(), next => { actions = next })
+    const view = state.open()
+    await flushPromises()
+    expect(actions).toEqual([])
+    browser.pageDetailsAccess.mockResolvedValue('available')
+    browser.requestPageDetailsAccess.mockResolvedValue(true)
+    await button(view, 'Use browser page details').trigger('click')
+    await flushPromises()
+    expect(actions).toHaveLength(1)
+
+    browser.pageDetailsAccess.mockResolvedValue('disabled')
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(actions).toEqual([])
+    expect(button(view, 'Use browser page details').exists()).toBe(true)
+    browser.pageDetailsAccess.mockResolvedValue('available')
+    await button(view, 'Use browser page details').trigger('click')
+    await flushPromises()
+    expect(actions).toHaveLength(1)
+    state.update({ version: 8, links: ['future payload'], lists: [] })
+    await flushPromises()
+    expect(actions).toEqual([])
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it('retains an accessible refresh icon inside the view on older hosts', async () => {
+    browser.pageDetailsAccess.mockResolvedValue('available')
+    const view = setup(savedLinks()).open()
+    await flushPromises()
+    const refresh = view.get('[aria-label="Refresh page details"]')
+    expect(refresh.text()).toBe('')
+    expect(refresh.attributes('title')).toBe('Refresh page details')
+    expect(refresh.find('svg[aria-hidden="true"]').exists()).toBe(true)
+    browser.readPageDetails.mockClear()
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(browser.readPageDetails).toHaveBeenCalledTimes(2)
+  })
+
   it('favourites links from any list without moving them, migrating legacy links on the first save', async () => {
     const { favouriteIds: _favourites, ...legacy } = savedLinks()
     const state = setup({ ...legacy, version: 1 })

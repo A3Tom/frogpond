@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { importPackage, loadCatalog, loadSource, packageUrl } from './catalog'
 import { ConnectionBroker } from './connections'
 import { PREFIX, readRecord, storageAvailable, subscribeRecords, writeRecord } from './records'
-import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PluginContext, PluginInstance, PluginModule, PluginPreferences, ViewKind } from './sdk'
+import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PanelAction, PluginContext, PluginInstance, PluginModule, PluginPreferences, ViewKind } from './sdk'
 
 export function createPluginRuntime() {
   const packages = ref<InstalledPackage[]>([])
@@ -167,7 +167,7 @@ export function createPluginRuntime() {
     pending.catch(cause => { if (!controller.signal.aborted) { issues[plugin.id] = message(cause); deactivate(plugin.id) } })
     return active
   }
-  async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void): Promise<Dispose> {
+  async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void, onPanelActions?: (actions: PanelAction[]) => void): Promise<Dispose> {
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!plugin || !preferences[id]?.enabled || preferences[id]?.hidden) throw new Error('This plugin is unavailable or disabled.')
     const active = activate(plugin)
@@ -176,19 +176,43 @@ export function createPluginRuntime() {
     if (combined.aborted) return () => {}
     let disposed = false
     let cleanup: Dispose | undefined
+    let actionsRevision = 0
+    const publishActions = kind === 'panel' ? onPanelActions : undefined
     const dispose = () => {
       if (disposed) return
       disposed = true
       combined.removeEventListener('abort', dispose)
       active.cleanups.delete(dispose)
+      publishActions?.([])
       try { cleanup?.() } catch (cause) { issues[id] = message(cause); onError?.(message(cause)) }
       finally { element.replaceChildren() }
     }
     const fail = (cause: unknown) => { issues[id] = message(cause); dispose(); onError?.(message(cause)) }
+    const setPanelActions = (actions: PanelAction[]) => {
+      if (disposed || combined.aborted) return
+      const ids = new Set<string>()
+      if (!Array.isArray(actions) || actions.some(action => {
+        if (!action || typeof action.id !== 'string' || !action.id.trim() || ids.has(action.id)
+          || typeof action.label !== 'string' || !action.label.trim() || action.icon !== 'refresh'
+          || typeof action.onClick !== 'function' || (action.disabled !== undefined && typeof action.disabled !== 'boolean')) return true
+        ids.add(action.id)
+        return false
+      })) throw new Error('Invalid panel actions.')
+      const revision = ++actionsRevision
+      publishActions?.(actions.map(({ id, label, icon, disabled, onClick }) => ({
+        id, label, icon, disabled,
+        async onClick() {
+          if (disposed || combined.aborted || disabled || revision !== actionsRevision) return
+          try { await onClick() } catch (cause) { if (!disposed && !combined.aborted) fail(cause) }
+        },
+      })))
+    }
     active.cleanups.add(dispose)
     combined.addEventListener('abort', dispose, { once: true })
     try {
-      const result = await instance[kind]!(element, { kind, signal: combined, reportError: fail })
+      const result = await instance[kind]!(element, { kind, signal: combined, reportError: fail,
+        ...(publishActions ? { setPanelActions } : {}),
+      })
       cleanup = result
       // Disposal may occur while an asynchronous mount is in flight.
       if (disposed) { cleanup(); element.replaceChildren() }

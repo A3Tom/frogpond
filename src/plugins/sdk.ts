@@ -101,7 +101,20 @@ export interface PluginContext {
   openPanel(): void
   reportError(error: unknown): void
 }
-export interface ViewContext { kind: ViewKind; signal: AbortSignal; reportError(error: unknown): void }
+export interface PanelAction {
+  id: string
+  label: string
+  icon: 'refresh'
+  disabled?: boolean
+  onClick(): void | Promise<void>
+}
+export interface ViewContext {
+  kind: ViewKind
+  signal: AbortSignal
+  reportError(error: unknown): void
+  /** Replace this panel's host-rendered header actions; unavailable on older hosts and non-panel views. */
+  setPanelActions?(actions: PanelAction[]): void
+}
 export type MountView = (element: HTMLElement, view: ViewContext) => Dispose | Promise<Dispose>
 export interface PluginInstance {
   panel?: MountView

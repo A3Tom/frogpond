@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { InstalledPlugin } from '../src/plugins/sdk'
+import type { InstalledPlugin, ViewContext } from '../src/plugins/sdk'
 
 const modules = vi.hoisted(() => ({ loadCatalog: vi.fn(), importPackage: vi.fn() }))
 vi.mock('../src/plugins/catalog', async importOriginal => ({
@@ -155,6 +155,57 @@ describe('plugin launchers and drawers', () => {
     expect(repositories.attributes('aria-expanded')).toBe('false')
     expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
     expect(document.activeElement).toBe(repositories.element)
+  })
+
+  it('places accessible panel actions before close, updates their state, and isolates switched views', async () => {
+    const notes: InstalledPlugin = { ...plugin, id: 'test.notes', name: 'Notes', path: 'addons/test.notes/' }
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [plugin, notes] })
+    const refresh = vi.fn()
+    const views: ViewContext[] = []
+    modules.importPackage.mockResolvedValue({ createPlugin: () => ({
+      panel: (element: HTMLElement, view: ViewContext) => {
+        views.push(view)
+        view.setPanelActions?.([{ id: 'refresh', label: 'Refresh page details', icon: 'refresh', onClick: refresh }])
+        element.textContent = 'Plugin content'
+        return () => {}
+      },
+    }) })
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Enable Repositories"]').trigger('click')
+    await app.get('[aria-label="Enable Notes"]').trigger('click')
+    await app.get('.plugin-launcher [aria-label="Repositories"]').trigger('click')
+    await flushPromises()
+    const header = app.get('.plugin-panel .panel-header')
+    expect(header.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['Refresh page details', 'Close repositories'])
+    const action = header.get('[aria-label="Refresh page details"]')
+    expect(action.text()).toBe('')
+    expect(action.attributes('title')).toBe('Refresh page details')
+    expect(action.find('svg').exists()).toBe(true)
+    expect(document.activeElement).toBe(header.get('.panel-close').element)
+    await action.trigger('click')
+    expect(refresh).toHaveBeenCalledOnce()
+    views[0]!.setPanelActions?.([{ id: 'refresh', label: 'Refresh page details', icon: 'refresh', disabled: true, onClick: refresh }])
+    await app.vm.$nextTick()
+    expect(action.attributes('disabled')).toBeDefined()
+    await action.trigger('click')
+    expect(refresh).toHaveBeenCalledOnce()
+
+    await app.get('.plugin-launcher [aria-label="Notes"]').trigger('click')
+    await flushPromises()
+    expect(app.get('.plugin-panel .panel-header').text()).toContain('Notes')
+    views[0]!.setPanelActions?.([{ id: 'late', label: 'Late old action', icon: 'refresh', onClick: refresh }])
+    await app.vm.$nextTick()
+    expect(app.find('[aria-label="Late old action"]').exists()).toBe(false)
+    expect(app.find('[aria-label="Refresh page details"]').exists()).toBe(true)
+    await app.get('[aria-label="Close notes"]').trigger('click')
+    expect(app.find('.plugin-panel').exists()).toBe(false)
+    views[1]!.setPanelActions?.([{ id: 'late', label: 'Late closed action', icon: 'refresh', onClick: refresh }])
+    await app.get('.plugin-launcher [aria-label="Repositories"]').trigger('click')
+    await flushPromises()
+    expect(app.find('[aria-label="Late closed action"]').exists()).toBe(false)
+    expect(app.get('.plugin-panel .panel-header').findAll('button')).toHaveLength(2)
   })
 
   it('hides plugins from Customize and the launcher, persists visibility, and restores them disabled', async () => {

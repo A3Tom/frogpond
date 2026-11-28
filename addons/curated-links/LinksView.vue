@@ -9,6 +9,7 @@ import InlineEditRow from './InlineEditRow.vue'
 import { useLinkDrag } from './useLinkDrag'
 
 const props = defineProps<{ context: PluginContext; view: ViewContext }>()
+const hasPanelActions = props.view.kind === 'panel' && !!props.view.setPanelActions
 const collection = ref<LinkCollection>(emptyCollection())
 const blocked = ref(false)
 const error = ref('')
@@ -273,6 +274,7 @@ function saveInline(value: string) {
 }
 
 async function refreshDetails() {
+  if (!active || props.view.signal.aborted) return
   detailsController?.abort()
   const controller = new AbortController()
   detailsController = controller
@@ -319,10 +321,18 @@ async function enableDetails() {
   if (!granted) detailsError.value = 'Browser page details are off. You can enable them later; links still use your custom names or addresses.'
 }
 function onFocus() { void refreshDetails() }
+watch([access, loading, blocked], () => {
+  if (!hasPanelActions || !active || props.view.signal.aborted) return
+  props.view.setPanelActions?.(access.value === 'available' && !blocked.value ? [{
+    id: 'refresh-page-details', label: 'Refresh page details', icon: 'refresh',
+    disabled: loading.value, onClick: refreshDetails,
+  }] : [])
+}, { immediate: true })
 watch(() => JSON.stringify(collection.value.links.map(link => link.url)), () => { void refreshDetails() }, { immediate: true })
 window.addEventListener('focus', onFocus)
 onBeforeUnmount(() => {
   active = false
+  if (hasPanelActions) props.view.setPanelActions?.([])
   detailsController?.abort()
   unsubscribe()
   window.removeEventListener('focus', onFocus)
@@ -370,13 +380,16 @@ onBeforeUnmount(() => {
           <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
         </li>
       </ul>
-      <div class="cl-page-details">
+      <div v-if="access !== 'available' || !hasPanelActions || loading || detailsError" class="cl-page-details">
         <template v-if="access === 'disabled'">
           <button class="cl-text-button" type="button" @click="enableDetails">Use browser page details</button>
           <p class="fp-muted">Use this browser's history for page titles and cached favicons.</p>
         </template>
-        <button v-else-if="access === 'available'" class="cl-text-button" type="button" :disabled="loading" @click="refreshDetails">{{ loading ? 'Reading page details…' : 'Refresh page details' }}</button>
-        <p v-else class="fp-muted">Page titles and favicons are available in the installed extension. Your links work here with custom names or addresses.</p>
+        <button v-else-if="access === 'available' && !hasPanelActions" class="cl-text-button cl-refresh" type="button" aria-label="Refresh page details" title="Refresh page details" :disabled="loading" @click="refreshDetails">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1" /></svg>
+        </button>
+        <p v-else-if="access === 'unavailable'" class="fp-muted">Page titles and favicons are available in the installed extension. Your links work here with custom names or addresses.</p>
+        <p v-if="loading && access === 'available'" class="fp-muted" role="status">Reading page details…</p>
         <p v-if="detailsError" class="fp-error" role="status">{{ detailsError }}</p>
       </div>
     </template>
@@ -409,6 +422,7 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-lists > li { min-width: 0; }
 [data-plugin="curated.links"] .cl-page-details { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 [data-plugin="curated.links"] .cl-page-details p { margin: 4px 0 0; }
+[data-plugin="curated.links"] .cl-refresh { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
 [data-plugin="curated.links"] .cl-root-drop { position: absolute; inset-block-start: 0; inset-inline: 0; box-sizing: border-box; min-height: 28px; padding: 4px 8px; border: 1px dashed var(--line); border-radius: 3px; color: var(--muted); text-align: center; }
 [data-plugin="curated.links"] .cl-root-drop.cl-drop-active,
 [data-plugin="curated.links"] .cl-list-heading.cl-drop-active { background: #ffffff15; outline: 1px solid var(--accent); outline-offset: -1px; color: inherit; }
