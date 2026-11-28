@@ -10,6 +10,7 @@
     "test:watch": "vitest",
     "build": "npm run typecheck && vite build && node scripts/addons.mjs restore && node scripts/verify-extension.mjs",
     "examples:build": "vue-tsc --noEmit -p examples/tsconfig.json && node scripts/build-examples.mjs",
+    "addons:build": "npm run examples:build && npm --prefix addons/repository-activity run build && npm --prefix addons/curated-links run build",
     "addons:install": "node scripts/addons.mjs install",
     "addons:remove": "node scripts/addons.mjs remove",
     "addons:restore": "node scripts/addons.mjs restore",

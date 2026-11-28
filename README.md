@@ -24,7 +24,7 @@ npm run build
 3. Choose **Load unpacked** and select this project's **`dist`** directory.
 4. Open a new tab. If the browser asks whether to keep the change, accept it.
 
-After changing the source, build again and click **Reload** on the extension's card. Open a fresh new tab to see the update. Removing or disabling Frogpond restores the browser's usual new-tab behavior. Another new-tab extension can compete with this one, so enable only the one you want to use. Chrome does not allow extensions to replace the incognito new-tab page.
+After changing core source, build again and click **Reload** on the extension's card. Open a fresh new tab to see the update. Add-on source changes need a separate build and install as described below. Removing or disabling Frogpond restores the browser's usual new-tab behavior. Another new-tab extension can compete with this one, so enable only the one you want to use. Chrome does not allow extensions to replace the incognito new-tab page.
 
 The extension uses Manifest V3. It requests access to the GitHub API for the optional repository connection and `nativeMessaging` for the optional local repository helper. The helper runs on demand after separate registration. The Links add-on can request optional `history` and `favicon` permissions through its **Use browser page details** button to show visited page titles and cached favicons. The baseline clock, photos, and tasks do not use these permissions. See the official [Chrome page override documentation](https://developer.chrome.com/docs/extensions/develop/ui/override-chrome-pages) and [Edge sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
 
@@ -64,13 +64,23 @@ npm run examples:build
 npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
 ```
 
+To build all eight included packages, run `npm run addons:build`. It runs the four example builds, the three repository activity builds, and the curated links build. Outputs stay in `examples/<name>/dist`, `addons/repository-activity/dist/<package>`, and `addons/curated-links/dist`. This command compiles packages; installation remains a separate step. To build and reinstall all eight:
+
+```sh
+npm run addons:build
+npm run addons:install -- \
+  examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist \
+  addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source addons/repository-activity/dist/plugin \
+  addons/curated-links/dist
+```
+
 Reload the unpacked extension, then use **Customize** to enable plugins, show their widgets, and configure connections. Packages start disabled. Enabled plugin panels appear in the centered footer bar alongside Location and To-do; scroll the bar horizontally when space is limited. Pinned links provides a useful panel and optional compact widget; the demo packages show two plugins sharing a connection while also using a second connection to the same source.
 
 The separately built [repository activity add-on](addons/repository-activity/README.md) adds an icon opening a glass drawer of recent GitHub commits and local file activity. Its GitHub and local repository sources are independent connections. The local source uses a small on-demand Git helper; see the add-on's setup instructions for building, installing, registering the helper, and supplying a GitHub token.
 
 The separately built [curated links add-on](addons/curated-links/README.md) adds a Links drawer with quick links, optional custom names, and nested lists. Star links to favourite them, then enable **Show Links widget** in Customize to see manually reorderable quick links under the clock, with favicons above truncated names. Drawer entries show a favicon followed by the custom name, visited page title, or URL. **Use browser page details** enables optional browser permissions; without them, or for unvisited pages, links use placeholder icons and URLs unless named.
 
-Your private packages can live outside this repository. Installing or updating a compatible compiled package does not rebuild the core application. The installer keeps a gitignored local copy and restores it whenever you build Frogpond. Browser-saved data survives disabling or removing a package and reinstalling its compatible ID.
+Your private packages can live outside this repository. Installing or updating a compatible compiled package does not rebuild the core application. The installer keeps a gitignored local copy and restores it whenever you build Frogpond. `npm run build` restores those installed copies without recompiling add-on sources, so rebuilding an add-on also requires reinstalling it before reloading the extension. Browser-saved data survives disabling or removing a package and reinstalling its compatible ID.
 
 In **Customize → Plugins**, use the enable switch to turn a plugin on or off. **Hide plugin** also disables it and moves it into the collapsed **Hidden plugins** list, keeping demo plugins out of the main list. Expand that list and choose **Restore** to make a plugin available again; it stays disabled until you enable it. Hiding retains its data, layout, widget choice, and selected connections.
 

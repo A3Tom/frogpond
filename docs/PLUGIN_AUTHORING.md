@@ -22,6 +22,8 @@ For shared data, create two Demo workspace connections named Engineering and Pla
 
 ## Install, update, remove, and restore
 
+`npm run addons:build` builds all eight packages included in this checkout: the four examples, the three repository activity packages, and curated links. It runs their existing builds and leaves output in `examples/<name>/dist`, `addons/repository-activity/dist/<package>`, and `addons/curated-links/dist`. It builds only; install the changed outputs explicitly to update the extension. External private packages keep their own build commands.
+
 ```sh
 # Install any compiled package, including one outside this repository.
 npm run addons:install -- /absolute/path/to/my-private-plugin/dist
@@ -30,6 +32,10 @@ npm run addons:install -- /absolute/path/to/my-private-plugin/dist
 npm run examples:build -- pinned-links
 npm run addons:install -- examples/pinned-links/dist
 
+# Build all included packages, then reinstall the ones you changed.
+npm run addons:build
+npm run addons:install -- addons/repository-activity/dist/plugin addons/curated-links/dist
+
 npm run addons:list
 npm run addons:remove -- pinned.links
 npm run addons:restore
@@ -37,7 +43,7 @@ npm run addons:restore
 
 Reload the extension after installing, updating, removing, or restoring packages. A package with the same ID replaces the installed version; a content hash changes its installed revision even if its informational version is unchanged. A batch with duplicate IDs is rejected. Invalid metadata, unsupported API versions, missing assets, path escapes, and symlinks are rejected before replacing a working package.
 
-The installer stores durable copies in the gitignored `.frogpond-addons/packages/` directory, then generates `dist/addons/catalog.json` and copies their assets into `dist/addons/<id>/`. Keep your private source project elsewhere if preferred. Do not commit private compiled packages or catalog copies. `npm run build` recreates `dist`, restores the durable packages, then verifies the whole extension. `addons:restore` alone restores an existing core build without compiling it. Do not edit the generated catalog by hand.
+The installer stores durable copies in the gitignored `.frogpond-addons/packages/` directory, then generates `dist/addons/catalog.json` and copies their assets into `dist/addons/<id>/`. Keep your private source project elsewhere if preferred. Do not commit private compiled packages or catalog copies. `npm run build` recreates `dist`, restores the durable packages, then verifies the whole extension; it does not compile add-on sources. Rebuilding a package without reinstalling it leaves the installed copy unchanged. `addons:restore` alone restores an existing core build without compiling it. Do not edit the generated catalog by hand.
 
 Removing or disabling a plugin retains its browser-saved preferences and plugin data, so reinstalling the same compatible ID restores them. Uninstalling Frogpond or clearing its browser data removes that data. Package files and browser data are separate: back up private sources and durable packages yourself.
 
