@@ -14,15 +14,15 @@ const details: PageDetails = {
 describe('curated link entry', () => {
   it('prefers the custom name, then the visited page title, then the link address', async () => {
     const view = mount(LinkEntry, { props: { link: { ...link, name: 'My reference' }, details, managing: false } })
-    expect(view.text()).toBe('My reference')
+    expect(view.get('.cl-name').text()).toBe('My reference')
     expect(view.get('a').attributes()).toMatchObject({
       href: link.url, target: '_blank', rel: 'noopener noreferrer',
     })
 
     await view.setProps({ link })
-    expect(view.text()).toBe('Reference documentation')
+    expect(view.get('.cl-name').text()).toBe('Reference documentation')
     await view.setProps({ details: undefined })
-    expect(view.text()).toBe(link.url)
+    expect(view.get('.cl-name').text()).toBe(link.url)
     expect(view.find('img').exists()).toBe(false)
     expect(view.get('svg.cl-placeholder').attributes()).toMatchObject({ 'aria-hidden': 'true', focusable: 'false' })
     view.unmount()
@@ -30,7 +30,7 @@ describe('curated link entry', () => {
 
   it('keeps a custom display name for an unvisited page with a placeholder favicon', () => {
     const view = mount(LinkEntry, { props: { link: { ...link, name: 'Read later' }, managing: false } })
-    expect(view.text()).toBe('Read later')
+    expect(view.get('.cl-name').text()).toBe('Read later')
     expect(view.find('img').exists()).toBe(false)
     expect(view.find('.cl-placeholder').exists()).toBe(true)
     view.unmount()
@@ -42,7 +42,7 @@ describe('curated link entry', () => {
     await view.get('img').trigger('error')
     expect(view.find('img').exists()).toBe(false)
     expect(view.find('.cl-placeholder').exists()).toBe(true)
-    expect(view.text()).toBe(details.title)
+    expect(view.get('.cl-name').text()).toBe(details.title)
 
     const nextDetails = { ...details, faviconUrl: `${details.faviconUrl}&revision=2` }
     await view.setProps({ details: nextDetails })
@@ -51,13 +51,28 @@ describe('curated link entry', () => {
     view.unmount()
   })
 
-  it('offers editing only while managing links and identifies the displayed link', async () => {
+  it('identifies the link’s edit action and keeps it visible while managing', async () => {
     const view = mount(LinkEntry, { props: { link, details, managing: false } })
-    expect(view.find('button').exists()).toBe(false)
-    await view.setProps({ managing: true })
     const edit = view.get('button[aria-label="Edit Reference documentation"]')
+    expect(edit.classes()).toContain('cl-edit-button')
+    expect(edit.classes()).not.toContain('cl-edit-visible')
     await edit.trigger('click')
     expect(view.emitted('edit')).toHaveLength(1)
+    await view.setProps({ managing: true })
+    expect(edit.classes()).toContain('cl-edit-visible')
+    await view.setProps({ managing: false })
+    expect(edit.classes()).not.toContain('cl-edit-visible')
+    view.unmount()
+  })
+
+  it('starts editing a focused link with F2 without following the address', async () => {
+    const view = mount(LinkEntry, { props: { link, details, managing: false } })
+    const anchor = view.get('a')
+    expect(anchor.attributes('aria-keyshortcuts')).toBe('F2')
+    const event = new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })
+    anchor.element.dispatchEvent(event)
+    expect(view.emitted('edit')).toHaveLength(1)
+    expect(event.defaultPrevented).toBe(true)
     view.unmount()
   })
 })

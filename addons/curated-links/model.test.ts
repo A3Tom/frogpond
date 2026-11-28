@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyCollection, listChoices, normalizeUrl, readCollection, removeLink, removeList, saveLink, saveList, type LinkCollection } from './model'
+import { emptyCollection, listChoices, moveEntry, normalizeUrl, readCollection, removeLink, removeList, saveLink, saveList, type LinkCollection } from './model'
 
 function collection(): LinkCollection {
   return {
@@ -114,6 +114,75 @@ describe('curated links collection', () => {
       id: `list-${index}`, name: 'List', parentId: index ? `list-${index - 1}` : null, collapsed: false,
     }))
     expect(readCollection({ version: 1, links: [], lists }).lists).toHaveLength(12000)
+  })
+})
+
+describe('moving links and lists', () => {
+  it('moves a link into a collapsed list and reveals it without changing its identity or content', () => {
+    const saved = collection()
+    saved.links[0]!.name = 'Latest name'
+    saved.links[0]!.url = 'https://example.org/latest'
+    const moved = moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs')
+    expect(moved.links).toEqual(saved.links.map(item => item.id === 'quick' ? { ...item, listId: 'docs' } : item))
+    expect(moved.lists).toEqual(saved.lists.map(item => item.id === 'docs' ? { ...item, collapsed: false } : item))
+    expect(saved.links[0]!.listId).toBeNull()
+    expect(saved.lists[1]!.collapsed).toBe(true)
+  })
+
+  it('moves a list and its complete subtree while retaining order and the source collapse state', () => {
+    const saved = collection()
+    saved.lists[3]!.collapsed = true
+    const moved = moveEntry(saved, { kind: 'list', id: 'docs' }, 'personal')
+    expect(moved.lists).toEqual(saved.lists.map(item => item.id === 'docs'
+      ? { ...item, parentId: 'personal' }
+      : item.id === 'personal' ? { ...item, collapsed: false } : item))
+    expect(moved.links).toEqual(saved.links)
+    expect(listChoices(moved).map(item => item.label)).toEqual(['Work', 'Personal', 'Personal / Docs', 'Personal / Docs / Vue'])
+    expect(saved.lists[1]!.parentId).toBe('work')
+  })
+
+  it('returns links to Quick links and lists to the top level', () => {
+    const saved = collection()
+    const quick = moveEntry(saved, { kind: 'link', id: 'guide' }, null)
+    expect(quick.links.find(item => item.id === 'guide')).toEqual({ ...saved.links[1], listId: null })
+    expect(quick.lists).toEqual(saved.lists)
+    const topLevel = moveEntry(saved, { kind: 'list', id: 'docs' }, null)
+    expect(topLevel.lists.find(item => item.id === 'docs')).toEqual({ ...saved.lists[1], parentId: null })
+    expect(topLevel.lists.find(item => item.id === 'vue')!.parentId).toBe('docs')
+    expect(topLevel.links).toEqual(saved.links)
+  })
+
+  it('leaves same-parent drops untouched, including collapsed state', () => {
+    const saved = collection()
+    expect(moveEntry(saved, { kind: 'link', id: 'guide' }, 'docs')).toBe(saved)
+    expect(moveEntry(saved, { kind: 'list', id: 'vue' }, 'docs')).toBe(saved)
+    expect(moveEntry(saved, { kind: 'link', id: 'quick' }, null)).toBe(saved)
+    expect(moveEntry(saved, { kind: 'list', id: 'work' }, null)).toBe(saved)
+    expect(saved).toEqual(collection())
+  })
+
+  it('rejects moving a list inside itself or a descendant without changing the collection', () => {
+    const saved = collection()
+    expect(() => moveEntry(saved, { kind: 'list', id: 'work' }, 'work')).toThrow('itself or one of its nested lists')
+    expect(() => moveEntry(saved, { kind: 'list', id: 'work' }, 'vue')).toThrow('itself or one of its nested lists')
+    expect(saved).toEqual(collection())
+  })
+
+  it('refuses to recreate a source or destination removed since dragging began', () => {
+    const saved = collection()
+    expect(() => moveEntry(saved, { kind: 'link', id: 'removed' }, 'work')).toThrow('link was removed')
+    expect(() => moveEntry(saved, { kind: 'list', id: 'removed' }, 'work')).toThrow('list was removed')
+    expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, 'removed')).toThrow('destination list was removed')
+    expect(() => moveEntry(saved, { kind: 'list', id: 'docs' }, 'removed')).toThrow('destination list was removed')
+    expect(saved).toEqual(collection())
+  })
+
+  it('rejects unsupported records before moving or accepting a same-parent drop', () => {
+    const saved = { ...collection(), version: 2 } as unknown as LinkCollection
+    const before = structuredClone(saved)
+    expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs')).toThrow('Your data has been retained.')
+    expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, null)).toThrow('Your data has been retained.')
+    expect(saved).toEqual(before)
   })
 })
 

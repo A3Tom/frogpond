@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Json, PluginContext, ViewContext } from '../../src/plugins/sdk'
-import { emptyCollection, listChoices, readCollection, removeLink, removeList, saveLink, saveList, type LinkCollection, type LinkItem, type LinkList } from './model'
+import { emptyCollection, listChoices, moveEntry, readCollection, removeLink, removeList, saveLink, saveList, type LinkCollection, type LinkItem, type LinkList } from './model'
 import { pageDetailsAccess, readPageDetails, requestPageDetailsAccess, type PageDetails, type PageDetailsAccess } from './browser'
 import LinkEntry from './LinkEntry.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
+import InlineEditRow from './InlineEditRow.vue'
+import { useLinkDrag } from './useLinkDrag'
 
 const props = defineProps<{ context: PluginContext; view: ViewContext }>()
 const collection = ref<LinkCollection>(emptyCollection())
@@ -16,7 +18,8 @@ const editingId = ref<string | null>(null)
 const name = ref('')
 const url = ref('')
 const parentId = ref('')
-const form = ref<HTMLFormElement>()
+let originalParentId: string | null = null
+const editError = ref('')
 const toolbar = ref<HTMLElement>()
 const content = ref<HTMLElement>()
 // undefined means closed; null is the Quick links destination.
@@ -26,13 +29,22 @@ const inlineError = ref('')
 const inlineText = ref('')
 const inlineListName = ref('Quick links')
 let inlineTrigger: HTMLElement | null = null
-const headingId = useId()
 const access = ref<PageDetailsAccess>('unavailable')
 const details = shallowRef(new Map<string, PageDetails>())
 const detailsError = ref('')
 const loading = ref(false)
 let active = true
 let detailsController: AbortController | undefined
+const moveStatus = ref('')
+const canDrag = computed(() => !blocked.value && !editor.value && inlineListId.value === undefined && active && !props.view.signal.aborted)
+const { dragged, hovered, start: startDrag, over: dragOver, leave: dragLeave, drop, end: endDrag, keydown: dragKeydown } = useLinkDrag(collection, canDrag, (entry, destination) => {
+  if (!commit(current => moveEntry(current, entry, destination))) return
+  const label = entry.kind === 'link'
+    ? collection.value.links.find(link => link.id === entry.id)?.name || collection.value.links.find(link => link.id === entry.id)?.url
+    : collection.value.lists.find(list => list.id === entry.id)?.name
+  moveStatus.value = `${label} moved to ${destination === null ? entry.kind === 'link' ? 'Quick links' : 'top level' : listPaths.value.get(destination)}.`
+  focusItem(entry.kind, entry.id, destination)
+})
 
 function message(cause: unknown) {
   return cause instanceof Error ? cause.message : 'Your changes could not be saved. Try again.'
@@ -61,7 +73,7 @@ function commit(change: (current: LinkCollection) => LinkCollection, reportFailu
     // Re-read before a user action so an open editor preserves unrelated changes from another tab.
     const current = readSaved()
     const next = change(current)
-    props.context.storage.write(next)
+    if (next !== current) props.context.storage.write(next)
     collection.value = next
     blocked.value = false
     error.value = ''
@@ -110,8 +122,22 @@ const rows = computed<Row[]>(() => {
   return result
 })
 
-function focusEditor() {
-  void nextTick(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
+const editOrphan = computed(() => editor.value === 'link'
+  ? !quickLinks.value.some(link => link.id === editingId.value) && !rows.value.some(row => row.kind === 'link' && row.link.id === editingId.value)
+  : editor.value === 'list' && !rows.value.some(row => row.kind === 'list' && row.list.id === editingId.value))
+function focusItem(kind: 'link' | 'list', id: string, fallbackId: string | null) {
+  void nextTick(() => {
+    const link = kind === 'link' ? [...(content.value?.querySelectorAll<HTMLElement>('[data-link-id]') ?? [])].find(element => element.dataset.linkId === id) : undefined
+    const lists = [...(content.value?.querySelectorAll<HTMLButtonElement>('[data-list-id]') ?? [])]
+    let target: HTMLElement | undefined | null = link?.querySelector('a') ?? lists.find(element => element.dataset.listId === id)
+    let parent = fallbackId
+    while (!target && parent) {
+      target = lists.find(element => element.dataset.listId === parent)
+      parent = collection.value.lists.find(list => list.id === parent)?.parentId ?? null
+    }
+    const destination = target ?? toolbar.value?.querySelector<HTMLButtonElement>('button')
+    destination?.focus()
+  })
 }
 function editLink(link: LinkItem) {
   closeInline(false)
@@ -120,8 +146,9 @@ function editLink(link: LinkItem) {
   name.value = link.name
   url.value = link.url
   parentId.value = link.listId ?? ''
+  originalParentId = link.listId
+  editError.value = ''
   error.value = ''
-  focusEditor()
 }
 function editList(list: LinkList) {
   closeInline(false)
@@ -129,31 +156,42 @@ function editList(list: LinkList) {
   editingId.value = list.id
   name.value = list.name
   parentId.value = list.parentId ?? ''
+  originalParentId = list.parentId
+  editError.value = ''
   error.value = ''
-  focusEditor()
 }
 function cancel() {
+  const kind = editor.value
+  const id = editingId.value
   editor.value = null
   editingId.value = null
-  error.value = ''
-  void nextTick(() => toolbar.value?.querySelector<HTMLButtonElement>('button')?.focus())
+  editError.value = ''
+  if (kind && id) focusItem(kind, id, originalParentId)
 }
 function submit() {
+  const id = editingId.value
+  if (!editor.value || !id) return
   const saved = commit(current => {
     if (editor.value === 'link') {
-      if (editingId.value && !current.links.some(link => link.id === editingId.value)) throw new Error('This link was removed in another tab. Add it again to keep it.')
-      return saveLink(current, { id: editingId.value ?? crypto.randomUUID(), name: name.value, url: url.value, listId: parentId.value || null })
+      const existing = current.links.find(link => link.id === id)
+      if (!existing) throw new Error('This link was removed in another tab. Cancel and add it again to keep it.')
+      return saveLink(current, { ...existing, name: name.value, url: url.value, listId: (parentId.value || null) === originalParentId ? existing.listId : parentId.value || null })
     }
-    const existing = current.lists.find(list => list.id === editingId.value)
-    if (editingId.value && !existing) throw new Error('This list was removed in another tab. Create it again to keep it.')
-    return saveList(current, { id: editingId.value ?? crypto.randomUUID(), name: name.value, parentId: parentId.value || null, collapsed: existing?.collapsed ?? false })
-  })
-  if (saved) cancel()
+    const existing = current.lists.find(list => list.id === id)
+    if (!existing) throw new Error('This list was removed in another tab. Cancel and create it again to keep it.')
+    return saveList(current, { ...existing, name: name.value, parentId: (parentId.value || null) === originalParentId ? existing.parentId : parentId.value || null })
+  }, value => { editError.value = value })
+  if (saved) {
+    originalParentId = editor.value === 'link'
+      ? collection.value.links.find(link => link.id === id)?.listId ?? null
+      : collection.value.lists.find(list => list.id === id)?.parentId ?? null
+    cancel()
+  }
 }
 function remove() {
   const id = editingId.value
   if (!id) return
-  if (commit(current => editor.value === 'link' ? removeLink(current, id) : removeList(current, id))) cancel()
+  if (commit(current => editor.value === 'link' ? removeLink(current, id) : removeList(current, id), value => { editError.value = value })) cancel()
 }
 function toggleList(id: string) {
   // Collapsing the draft's branch cancels it, like closing a folder in an explorer.
@@ -191,6 +229,7 @@ function addInline(listId: string | null, event: MouseEvent) {
   }
   editor.value = null
   editingId.value = null
+  editError.value = ''
   error.value = ''
   inlineError.value = ''
   inlineText.value = ''
@@ -287,40 +326,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="content" class="cl-content fp-stack">
-    <div v-if="!blocked" ref="toolbar" class="cl-toolbar">
+  <div ref="content" class="cl-content fp-stack" @dragend="endDrag" @keydown="dragKeydown">
+    <div v-if="!blocked" ref="toolbar" class="cl-toolbar" :class="{ 'cl-toolbar-dragging': dragged }">
       <button class="cl-text-button cl-root-add" type="button" aria-label="Add link or list" title="Add link or list" @click="addInline(null, $event)"><span aria-hidden="true">+</span> Add</button>
       <button class="cl-text-button cl-manage" type="button" :aria-pressed="managing" @click="managing = !managing">{{ managing ? 'Done' : 'Manage' }}</button>
     </div>
     <p v-if="error" class="fp-error" role="alert">{{ error }}</p>
-    <form v-if="editor && !blocked" ref="form" class="fp-stack cl-editor" :aria-labelledby="headingId" @submit.prevent="submit" @keydown.esc.stop.prevent="cancel">
-      <h3 :id="headingId">{{ editingId ? 'Edit' : 'New' }} {{ editor }}</h3>
-      <label v-if="editor === 'link'" class="fp-label">Link address
-        <input v-model="url" class="fp-input" type="text" required maxlength="4096" placeholder="example.com" autocomplete="off" />
-      </label>
-      <label class="fp-label">{{ editor === 'link' ? 'Display name (optional)' : 'List name' }}
-        <input v-model="name" class="fp-input" :required="editor === 'list'" maxlength="100" autocomplete="off" />
-      </label>
-      <label class="fp-label">{{ editor === 'link' ? 'List' : 'Parent list' }}
-        <select v-model="parentId" class="fp-input">
-          <option value="">{{ editor === 'link' ? 'Quick links' : 'Top level' }}</option>
-          <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.label }}</option>
-        </select>
-      </label>
-      <p v-if="editor === 'link'" class="fp-muted">Leave the display name blank to use the visited page title, or its address.</p>
-      <div class="cl-toolbar">
-        <button class="fp-button" type="submit">{{ editingId ? 'Save changes' : editor === 'link' ? 'Add link' : 'Create list' }}</button>
-        <button class="cl-text-button" type="button" @click="cancel">Cancel</button>
-        <button v-if="editingId" class="cl-text-button cl-delete" type="button" @click="remove">Delete {{ editor }}</button>
-      </div>
-      <p v-if="editingId && editor === 'list'" class="fp-muted">Deleting a list moves its links and nested lists to its parent.</p>
-    </form>
-
+    <p class="cl-move-status" role="status">{{ moveStatus }}</p>
     <template v-if="!blocked">
+      <div v-if="dragged" class="cl-root-drop" :class="{ 'cl-drop-active': hovered === null }" @dragenter="dragOver($event, null)" @dragover="dragOver($event, null)" @dragleave="dragLeave($event, null)" @drop="drop($event, null)">{{ dragged.kind === 'link' ? 'Move to Quick links' : 'Move to top level' }}</div>
+      <InlineEditRow v-if="editor && editOrphan" :key="editingId ?? undefined" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" :kind="editor" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
       <p v-if="!collection.links.length && !collection.lists.length && inlineListId === undefined" class="fp-muted">Add a quick link, or create a list to start a collection.</p>
       <InlineCreateRow v-if="inlineListId === null && inlineKind !== 'link'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
       <section v-if="quickLinks.length || inlineListId === null && inlineKind === 'link'" aria-label="Quick links">
-        <div class="cl-list-heading cl-quick-heading">
+        <div class="cl-list-heading cl-quick-heading" :class="{ 'cl-drop-active': dragged?.kind === 'link' && hovered === null }" @dragenter="dragged?.kind === 'link' && dragOver($event, null)" @dragover="dragged?.kind === 'link' && dragOver($event, null)" @dragleave="dragLeave($event, null)" @drop="dragged?.kind === 'link' && drop($event, null)">
           <h3 class="cl-section-title">Quick links</h3>
           <button class="cl-add-link" type="button" aria-label="Add to Quick links" title="Add link or list" @click="addInline(null, $event)">+</button>
         </div>
@@ -329,20 +348,22 @@ onBeforeUnmount(() => {
             <InlineCreateRow v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
           </li>
           <li v-for="link in quickLinks" :key="link.id">
-            <LinkEntry :link="link" :details="details.get(link.url)" :managing="managing" @edit="editLink(link)" />
+            <InlineEditRow v-if="editor === 'link' && editingId === link.id" :key="link.id" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" kind="link" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
+            <LinkEntry v-else :link="link" :details="details.get(link.url)" :managing="managing" :can-drag="canDrag" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === link.id }" @dragstart="startDrag($event, { kind: 'link', id: link.id })" @edit="editLink(link)" />
           </li>
         </ul>
       </section>
       <InlineCreateRow v-if="inlineOrphan" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
       <ul v-if="rows.length" class="cl-rows cl-lists" aria-label="Link lists">
         <li v-for="row in rows" :key="row.kind === 'list' ? `list:${row.list.id}` : row.kind === 'link' ? `link:${row.link.id}` : `editor:${row.listId}`" :style="{ paddingInlineStart: `${Math.min(row.depth, 6) * 14}px` }">
-          <div v-if="row.kind === 'list'" class="cl-list-heading">
-            <button class="cl-list-toggle" type="button" :data-list-id="row.list.id" :aria-label="`Toggle list ${listPaths.get(row.list.id)}`" :title="listPaths.get(row.list.id)" :aria-expanded="!row.list.collapsed" @click="toggleList(row.list.id)"><span class="cl-disclosure" aria-hidden="true"></span><span class="cl-list-name">{{ row.list.name }}</span></button>
+          <InlineEditRow v-if="editor && (row.kind === 'list' && editor === 'list' && editingId === row.list.id || row.kind === 'link' && editor === 'link' && editingId === row.link.id)" :key="editingId ?? undefined" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" :kind="editor" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
+          <div v-else-if="row.kind === 'list'" class="cl-list-heading" :class="{ 'cl-drop-active': hovered === row.list.id, 'cl-drag-source': dragged?.kind === 'list' && dragged.id === row.list.id }" @dragenter="dragOver($event, row.list.id)" @dragover="dragOver($event, row.list.id)" @dragleave="dragLeave($event, row.list.id)" @drop="drop($event, row.list.id)">
+            <button class="cl-list-toggle" type="button" :data-list-id="row.list.id" :aria-label="`Toggle list ${listPaths.get(row.list.id)}`" :title="listPaths.get(row.list.id)" :aria-expanded="!row.list.collapsed" :draggable="canDrag" aria-keyshortcuts="F2" @dragstart="startDrag($event, { kind: 'list', id: row.list.id })" @click="toggleList(row.list.id)" @keydown.f2.stop.prevent="editList(row.list)"><span class="cl-disclosure" aria-hidden="true"></span><span class="cl-list-name">{{ row.list.name }}</span></button>
             <button class="cl-add-link" type="button" :aria-label="`Add to ${listPaths.get(row.list.id)}`" :title="`Add link or list to ${row.list.name}`" @click="addInline(row.list.id, $event)">+</button>
-            <button v-if="managing" class="cl-text-button" type="button" :aria-label="`Edit list ${row.list.name}`" @click="editList(row.list)">Edit</button>
+            <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
           </div>
           <InlineCreateRow v-else-if="row.kind === 'editor'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-          <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @edit="editLink(row.link)" />
+          <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" />
         </li>
       </ul>
       <div class="cl-page-details">
@@ -359,18 +380,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-[data-plugin="curated.links"] .cl-content { min-width: 0; font-size: 13px; gap: 8px; }
-[data-plugin="curated.links"] .cl-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+[data-plugin="curated.links"] .cl-content { position: relative; min-width: 0; font-size: 13px; gap: 8px; }
+[data-plugin="curated.links"] .cl-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 28px; }
+[data-plugin="curated.links"] .cl-toolbar-dragging { visibility: hidden; }
 [data-plugin="curated.links"] .cl-manage { margin-inline-start: auto; }
 [data-plugin="curated.links"] .cl-root-add { display: flex; align-items: center; gap: 6px; }
 [data-plugin="curated.links"] .cl-root-add > span { font-size: 19px; line-height: 1; }
-[data-plugin="curated.links"] .cl-editor { padding: 14px 0; border-block: 1px solid var(--line); }
 [data-plugin="curated.links"] h3 { margin: 0; font-size: 13px; font-weight: 500; }
 [data-plugin="curated.links"] .cl-section-title { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-plugin="curated.links"] .cl-rows { list-style: none; padding: 0; margin: 0; min-width: 0; }
 [data-plugin="curated.links"] .cl-list-heading { display: flex; gap: 4px; align-items: center; min-width: 0; min-height: 28px; padding-inline: 4px; }
 [data-plugin="curated.links"] .cl-list-heading:hover { background: #ffffff09; }
-[data-plugin="curated.links"] .cl-list-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: start; padding: 5px 0; background: transparent; color: inherit; font: inherit; font-weight: 500; }
+[data-plugin="curated.links"] .cl-list-toggle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; text-align: start; padding: 5px 0; background: transparent; color: inherit; font: inherit; font-weight: 500; }
 [data-plugin="curated.links"] .cl-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-plugin="curated.links"] .cl-disclosure { width: 5px; height: 5px; flex: 0 0 5px; margin-inline: 2px 3px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg) translateY(-2px); }
 [data-plugin="curated.links"] .cl-list-toggle[aria-expanded="false"] .cl-disclosure { transform: rotate(-45deg); }
@@ -384,8 +405,10 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-lists > li { min-width: 0; }
 [data-plugin="curated.links"] .cl-page-details { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 [data-plugin="curated.links"] .cl-page-details p { margin: 4px 0 0; }
-[data-plugin="curated.links"] .cl-delete { margin-inline-start: auto; }
-[data-plugin="curated.links"] select { color-scheme: dark; }
+[data-plugin="curated.links"] .cl-root-drop { position: absolute; inset-block-start: 0; inset-inline: 0; box-sizing: border-box; min-height: 28px; padding: 4px 8px; border: 1px dashed var(--line); border-radius: 3px; color: var(--muted); text-align: center; }
+[data-plugin="curated.links"] .cl-root-drop.cl-drop-active,
+[data-plugin="curated.links"] .cl-list-heading.cl-drop-active { background: #ffffff15; outline: 1px solid var(--accent); outline-offset: -1px; color: inherit; }
+[data-plugin="curated.links"] .cl-move-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (hover: none) {
   [data-plugin="curated.links"] .cl-list-heading > .cl-add-link { opacity: 1; pointer-events: auto; }
 }
@@ -395,4 +418,15 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-text-button { background: transparent; color: var(--muted); font-size: 12px; padding: 6px 2px; border: 0; flex-shrink: 0; }
 [data-plugin="curated.links"] .cl-text-button:hover:not(:disabled) { color: white; }
 [data-plugin="curated.links"] .cl-text-button:disabled { opacity: .6; cursor: default; }
+[data-plugin="curated.links"] [draggable="true"] { cursor: grab; }
+[data-plugin="curated.links"] .cl-drag-source { opacity: .45; }
+[data-plugin="curated.links"] .cl-edit-button { opacity: 0; pointer-events: none; }
+[data-plugin="curated.links"] .cl-edit-visible,
+[data-plugin="curated.links"] .cl-entry:hover > .cl-edit-button,
+[data-plugin="curated.links"] .cl-entry:focus-within > .cl-edit-button,
+[data-plugin="curated.links"] .cl-list-heading:hover > .cl-edit-button,
+[data-plugin="curated.links"] .cl-list-heading:focus-within > .cl-edit-button { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  [data-plugin="curated.links"] .cl-edit-button { opacity: 1; pointer-events: auto; }
+}
 </style>

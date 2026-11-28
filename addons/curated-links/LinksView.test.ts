@@ -38,7 +38,7 @@ function setup(initial: Json = emptyCollection()) {
   return {
     write, unsubscribe, view,
     saved: () => readCollection(saved),
-    update(value: Json) { saved = structuredClone(value); notify() },
+    update(value: Json, notifyChange = true) { saved = structuredClone(value); if (notifyChange) notify() },
     open() { wrapper = mount(LinksView, { props: { context, view }, attachTo: document.body }); return wrapper },
   }
 }
@@ -83,6 +83,21 @@ function savedLinks(): LinkCollection {
   }
 }
 
+function dragTransfer() {
+  return { effectAllowed: 'none', dropEffect: 'none', clearData: vi.fn(), setData: vi.fn() }
+}
+function dispatchDrag(element: Element, type: string, dataTransfer = dragTransfer()) {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  element.dispatchEvent(event)
+  return event
+}
+function listHeading(view: VueWrapper, id: string) {
+  const heading = view.findAll('.cl-list-heading').find(row => row.find(`[data-list-id="${id}"]`).exists())
+  if (!heading) throw new Error(`List heading not found: ${id}`)
+  return heading
+}
+
 describe('curated links drawer', () => {
   it('adds an unnamed quick link with its URL and placeholder, then edits its display name', async () => {
     const state = setup()
@@ -101,10 +116,17 @@ describe('curated links drawer', () => {
 
     await button(view, 'Manage').trigger('click')
     await view.get('button[aria-label="Edit https://example.com/"]').trigger('click')
+    const editor = view.get('section[aria-label="Quick links"] li form.cl-edit-row')
+    expect(editor.findAll('input').map(input => (input.element as HTMLInputElement).value)).toEqual(['', 'https://example.com/'])
+    expect(document.activeElement).toBe(field(view, 'Display name').element)
+    expect(view.find('a[href="https://example.com/"]').exists()).toBe(false)
     await field(view, 'Display name').setValue('My home')
+    await field(view, 'Link address').setValue('example.com/home')
     await view.get('form').trigger('submit')
     expect(state.saved().links[0]!.name).toBe('My home')
+    expect(state.saved().links[0]!.url).toBe('https://example.com/home')
     expect(view.get('.cl-name').text()).toBe('My home')
+    expect(document.activeElement).toBe(view.get('a[href="https://example.com/home"]').element)
   })
 
   it('creates nested lists, adds a link directly inside its list, and moves it using the editor', async () => {
@@ -124,6 +146,7 @@ describe('curated links drawer', () => {
 
     await button(view, 'Manage').trigger('click')
     await view.get('button[aria-label="Edit https://vuejs.org/"]').trigger('click')
+    await view.get('summary').trigger('click')
     expect(view.findAll('option').map(option => option.text())).toEqual(['Quick links', 'Work', 'Work / Docs'])
     await field(view, 'Display name').setValue('Vue guide')
     await view.get('select').setValue('')
@@ -317,6 +340,7 @@ describe('curated links drawer', () => {
     const view = state.open()
     await button(view, 'Manage').trigger('click')
     await view.get('button[aria-label="Edit list Docs"]').trigger('click')
+    await view.get('summary').trigger('click')
     expect(view.findAll('option').map(option => option.text())).toEqual(['Top level', 'Work'])
     await button(view, 'Delete list').trigger('click')
     const saved = state.saved()
@@ -325,6 +349,85 @@ describe('curated links drawer', () => {
     expect(saved.links.find(link => link.id === 'guide')!.listId).toBe('work')
     expect(view.findAll('.cl-name').map(row => row.text())).toEqual(['Start', 'Guide'])
     expect(view.findAll('.cl-list-toggle').map(row => row.text())).toEqual(['Work', 'Vue'])
+    expect(document.activeElement).toBe(button(view, 'Work').element)
+  })
+
+  it('renames a collapsed list in its heading using F2 and Enter, preserving its contents and collapse choice', async () => {
+    const initial = savedLinks()
+    initial.lists[1]!.collapsed = true
+    const state = setup(initial)
+    const view = state.open()
+    await view.get('[data-list-id="docs"]').trigger('keydown', { key: 'F2' })
+    const row = view.findAll('.cl-lists > li').find(row => row.find('form.cl-edit-row').exists())!
+    expect(row.findAll('input')).toHaveLength(1)
+    expect(row.find('a').exists()).toBe(false)
+    const name = field(view, 'List name')
+    expect(document.activeElement).toBe(name.element)
+    await name.setValue('References')
+    await name.trigger('keydown', { key: 'Enter' })
+    expect(state.saved().lists[1]).toEqual({ ...initial.lists[1], name: 'References' })
+    expect(state.saved().links).toEqual(initial.links)
+    expect(document.activeElement).toBe(view.get('[data-list-id="docs"]').element)
+    expect(view.get('[data-list-id="docs"]').attributes('aria-expanded')).toBe('false')
+    expect(view.find('a[href="https://vuejs.org/guide/"]').exists()).toBe(false)
+  })
+
+  it.each(['link', 'list'] as const)('cancels an existing %s edit with Escape and restores the item without closing the drawer', async kind => {
+    const initial = savedLinks()
+    const state = setup(initial)
+    const view = state.open()
+    const selector = kind === 'link' ? 'a[href="https://vuejs.org/guide/"]' : '[data-list-id="docs"]'
+    await view.get(selector).trigger('keydown', { key: 'F2' })
+    const name = field(view, kind === 'link' ? 'Display name' : 'List name')
+    await name.setValue('Unsaved rename')
+    const outside = vi.fn()
+    view.element.addEventListener('keydown', outside)
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    name.element.dispatchEvent(event)
+    await flushPromises()
+    expect(event.defaultPrevented).toBe(true)
+    expect(outside).not.toHaveBeenCalled()
+    expect(view.find('form.cl-edit-row').exists()).toBe(false)
+    expect(document.activeElement).toBe(view.get(selector).element)
+    expect(state.saved()).toEqual(initial)
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it('retains both fields after an invalid edit and allows clearing a custom name', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    await view.get('a[href="https://example.com/"]').trigger('keydown', { key: 'F2' })
+    await field(view, 'Display name').setValue('Unsaved name')
+    await field(view, 'Link address').setValue('javascript:alert(1)')
+    await field(view, 'Link address').trigger('keydown', { key: 'Enter' })
+    expect(view.get('section[aria-label="Quick links"] [role="alert"]').text()).toMatch(/HTTP|HTTPS/)
+    expect((field(view, 'Display name').element as HTMLInputElement).value).toBe('Unsaved name')
+    expect((field(view, 'Link address').element as HTMLInputElement).value).toBe('javascript:alert(1)')
+    expect(state.write).not.toHaveBeenCalled()
+    await field(view, 'Display name').setValue('')
+    await field(view, 'Link address').setValue('example.org/fixed')
+    await field(view, 'Link address').trigger('keydown', { key: 'Enter' })
+    expect(state.saved().links[0]).toMatchObject({ id: 'quick', name: '', url: 'https://example.org/fixed' })
+    expect(view.get('section[aria-label="Quick links"] .cl-name').text()).toBe('https://example.org/fixed')
+  })
+
+  it('keeps a draft when another tab collapses its branch and preserves a concurrent move on save', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    await view.get('button[aria-label="Edit Guide"]').trigger('click')
+    await field(view, 'Display name').setValue('My guide')
+    const changed = state.saved()
+    changed.lists.find(list => list.id === 'work')!.collapsed = true
+    changed.links.find(link => link.id === 'guide')!.listId = 'work'
+    state.update(changed)
+    await flushPromises()
+    expect(view.findAll('form.cl-edit-row')).toHaveLength(1)
+    expect((field(view, 'Display name').element as HTMLInputElement).value).toBe('My guide')
+    await field(view, 'Display name').trigger('keydown', { key: 'Enter' })
+    expect(state.saved().links.find(link => link.id === 'guide')).toMatchObject({ name: 'My guide', listId: 'work' })
+    expect(state.saved().lists.find(list => list.id === 'work')!.collapsed).toBe(true)
+    expect(view.find('form.cl-edit-row').exists()).toBe(false)
+    expect(document.activeElement).toBe(view.get('[data-list-id="work"]').element)
   })
 
   it('retains an unsupported saved payload and blocks edits without writing', async () => {
@@ -400,6 +503,210 @@ describe('curated links drawer', () => {
     expect(browser.pageDetailsAccess).toHaveBeenCalledTimes(readsBeforeUnmount)
     expect(browser.readPageDetails).not.toHaveBeenCalled()
     expect(state.unsubscribe).toHaveBeenCalledOnce()
+    expect(state.write).not.toHaveBeenCalled()
+  })
+})
+
+describe('moving links and lists by drag and drop', () => {
+  it('moves a link into a collapsed list, preserving the latest saved metadata and expanding its destination', async () => {
+    const initial = savedLinks()
+    initial.lists.find(list => list.id === 'docs')!.collapsed = true
+    const state = setup(initial)
+    let view = state.open()
+    const source = view.get('[data-link-id="quick"] a')
+    expect(source.attributes('draggable')).toBe('true')
+    const transfer = dragTransfer()
+    dispatchDrag(source.element, 'dragstart', transfer)
+    await flushPromises()
+    expect(transfer.effectAllowed).toBe('move')
+    expect(transfer.clearData).toHaveBeenCalledOnce()
+    expect(transfer.setData).toHaveBeenCalledWith(expect.stringMatching(/^application\//), expect.any(String))
+
+    const latest = state.saved()
+    Object.assign(latest.links.find(link => link.id === 'quick')!, { name: 'Updated elsewhere', url: 'https://example.org/updated' })
+    latest.links.push({ id: 'external', name: 'Added elsewhere', url: 'https://example.org/new', listId: null })
+    state.update(latest, false)
+    const target = listHeading(view, 'docs')
+    expect(dispatchDrag(target.element, 'dragover', transfer).defaultPrevented).toBe(true)
+    await flushPromises()
+    expect(transfer.dropEffect).toBe('move')
+    expect(target.classes()).toContain('cl-drop-active')
+    dispatchDrag(target.element, 'drop', transfer)
+    await flushPromises()
+
+    expect(state.saved().links.find(link => link.id === 'quick')).toEqual({ id: 'quick', name: 'Updated elsewhere', url: 'https://example.org/updated', listId: 'docs' })
+    expect(state.saved().links.some(link => link.id === 'external')).toBe(true)
+    expect(state.saved().lists.find(list => list.id === 'docs')!.collapsed).toBe(false)
+    expect(state.write).toHaveBeenCalledOnce()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+    view.unmount()
+    wrapper = undefined
+    view = state.open()
+    expect(view.get('[data-link-id="quick"] .cl-name').text()).toBe('Updated elsewhere')
+    expect(view.get('[data-list-id="docs"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('moves a nested list with its whole subtree and leaves its links attached', async () => {
+    const initial = savedLinks()
+    initial.lists.push({ id: 'archive', name: 'Archive', parentId: null, collapsed: true })
+    const state = setup(initial)
+    const view = state.open()
+    const source = view.get('[data-list-id="docs"]')
+    expect(source.attributes('draggable')).toBe('true')
+    const transfer = dragTransfer()
+    dispatchDrag(source.element, 'dragstart', transfer)
+    await flushPromises()
+    const target = listHeading(view, 'archive')
+    dispatchDrag(target.element, 'dragover', transfer)
+    dispatchDrag(target.element, 'drop', transfer)
+    await flushPromises()
+
+    expect(state.saved().lists.find(list => list.id === 'docs')!.parentId).toBe('archive')
+    expect(state.saved().lists.find(list => list.id === 'vue')!.parentId).toBe('docs')
+    expect(state.saved().lists.find(list => list.id === 'archive')!.collapsed).toBe(false)
+    expect(state.saved().links).toEqual(initial.links)
+    expect(view.get('[data-list-id="docs"]').attributes('aria-label')).toBe('Toggle list Archive / Docs')
+    expect(view.get('[data-link-id="guide"] .cl-name').text()).toBe('Guide')
+    expect(state.write).toHaveBeenCalledOnce()
+  })
+
+  it('moves a link to Quick links and a nested list to the top level using the root targets', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="guide"] a').element, 'dragstart', transfer)
+    await flushPromises()
+    expect(view.get('.cl-root-drop').text()).toContain('Move to Quick links')
+    const quickLinks = view.get('.cl-quick-heading')
+    expect(dispatchDrag(quickLinks.element, 'dragover', transfer).defaultPrevented).toBe(true)
+    dispatchDrag(quickLinks.element, 'drop', transfer)
+    await flushPromises()
+    expect(state.saved().links.find(link => link.id === 'guide')!.listId).toBeNull()
+    expect(view.find('section[aria-label="Quick links"] [data-link-id="guide"]').exists()).toBe(true)
+
+    dispatchDrag(view.get('[data-list-id="docs"]').element, 'dragstart', transfer)
+    await flushPromises()
+    const root = view.get('.cl-root-drop')
+    expect(root.text()).toContain('Move to top level')
+    expect(dispatchDrag(root.element, 'dragover', transfer).defaultPrevented).toBe(true)
+    await flushPromises()
+    expect(root.classes()).toContain('cl-drop-active')
+    dispatchDrag(root.element, 'drop', transfer)
+    await flushPromises()
+    expect(state.saved().lists.find(list => list.id === 'docs')!.parentId).toBeNull()
+    expect(state.saved().lists.find(list => list.id === 'vue')!.parentId).toBe('docs')
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+    expect(state.write).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects drops onto the source, its descendants, or the existing parent without writing', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    for (const [sourceSelector, destination] of [
+      ['[data-list-id="docs"]', 'docs'],
+      ['[data-list-id="docs"]', 'vue'],
+      ['[data-list-id="docs"]', 'work'],
+      ['[data-link-id="guide"] a', 'docs'],
+    ]) {
+      const transfer = dragTransfer()
+      dispatchDrag(view.get(sourceSelector!).element, 'dragstart', transfer)
+      await flushPromises()
+      const target = listHeading(view, destination!)
+      expect(dispatchDrag(target.element, 'dragover', transfer).defaultPrevented).toBe(false)
+      await flushPromises()
+      expect(target.classes()).not.toContain('cl-drop-active')
+      expect(transfer.dropEffect).not.toBe('move')
+      dispatchDrag(target.element, 'drop', transfer)
+      await flushPromises()
+    }
+    expect(state.saved()).toEqual(savedLinks())
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it('ignores external drags and clears a cancelled internal drag without saving', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    const target = listHeading(view, 'docs')
+    expect(dispatchDrag(target.element, 'dragover', transfer).defaultPrevented).toBe(false)
+    dispatchDrag(target.element, 'drop', transfer)
+    await flushPromises()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+
+    const source = view.get('[data-link-id="quick"] a')
+    dispatchDrag(source.element, 'dragstart', transfer)
+    await flushPromises()
+    dispatchDrag(target.element, 'dragover', transfer)
+    await flushPromises()
+    expect(target.classes()).toContain('cl-drop-active')
+    dispatchDrag(source.element, 'dragend', transfer)
+    await flushPromises()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+    expect(view.find('.cl-drop-active').exists()).toBe(false)
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it('reports a source removed after dragover without recreating it on drop', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="quick"] a').element, 'dragstart', transfer)
+    const target = listHeading(view, 'docs')
+    dispatchDrag(target.element, 'dragover', transfer)
+    const latest = state.saved()
+    latest.links = latest.links.filter(link => link.id !== 'quick')
+    state.update(latest, false)
+    dispatchDrag(target.element, 'drop', transfer)
+    await flushPromises()
+
+    expect(view.get('[role="alert"]').text()).toMatch(/removed|no longer/i)
+    expect(state.saved()).toEqual(latest)
+    expect(state.write).not.toHaveBeenCalled()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+  })
+
+  it('reports a destination removed after dragover and leaves the source in its current list', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="quick"] a').element, 'dragstart', transfer)
+    const target = listHeading(view, 'vue')
+    dispatchDrag(target.element, 'dragover', transfer)
+    const latest = state.saved()
+    latest.lists = latest.lists.filter(list => list.id !== 'vue')
+    state.update(latest, false)
+    dispatchDrag(target.element, 'drop', transfer)
+    await flushPromises()
+
+    expect(view.get('[role="alert"]').text()).toMatch(/removed|no longer|existing list/i)
+    expect(state.saved()).toEqual(latest)
+    expect(state.write).not.toHaveBeenCalled()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+  })
+
+  it('disables dragging while an edit or new-entry draft is open and retains those drafts', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    await view.get('[data-link-id="quick"] a').trigger('keydown', { key: 'F2' })
+    const name = field(view, 'Display name')
+    await name.setValue('Unsaved display name')
+    expect(view.get('[data-link-id="guide"] a').attributes('draggable')).toBe('false')
+    expect(view.get('[data-list-id="docs"]').attributes('draggable')).toBe('false')
+    dispatchDrag(view.get('[data-link-id="guide"] a').element, 'dragstart')
+    await flushPromises()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+    expect((name.element as HTMLInputElement).value).toBe('Unsaved display name')
+
+    await view.get('button[aria-label="Cancel editing"]').trigger('click')
+    await chooseCreation(view, 'New link', 'Add to Work')
+    const draft = view.get('form.cl-inline-editor input')
+    await draft.setValue('example.org/unsaved')
+    expect(view.get('[data-link-id="guide"] a').attributes('draggable')).toBe('false')
+    expect(view.get('[data-list-id="docs"]').attributes('draggable')).toBe('false')
+    dispatchDrag(view.get('[data-list-id="docs"]').element, 'dragstart')
+    await flushPromises()
+    expect(view.find('.cl-root-drop').exists()).toBe(false)
+    expect((draft.element as HTMLInputElement).value).toBe('example.org/unsaved')
     expect(state.write).not.toHaveBeenCalled()
   })
 })

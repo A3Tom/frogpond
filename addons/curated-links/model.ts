@@ -1,6 +1,7 @@
 export type LinkItem = { id: string; url: string; name: string; listId: string | null }
 export type LinkList = { id: string; name: string; parentId: string | null; collapsed: boolean }
 export type LinkCollection = { version: 1; links: LinkItem[]; lists: LinkList[] }
+export type MoveEntry = { kind: 'link' | 'list'; id: string }
 
 const unsupported = 'Your saved links use an unsupported format. Your data has been retained.'
 const controls = /[\u0000-\u001f\u007f\u2028\u2029]/
@@ -113,6 +114,24 @@ export function saveList(collection: LinkCollection, list: LinkList): LinkCollec
   }
   const existing = saved.lists.some(item => item.id === next.id)
   return readCollection({ ...saved, lists: existing ? saved.lists.map(item => item.id === next.id ? next : item) : [...saved.lists, next] })
+}
+
+/** Move only the latest entry's parent, retaining its content and any nested hierarchy. */
+export function moveEntry(collection: LinkCollection, entry: MoveEntry, parentId: string | null): LinkCollection {
+  const saved = readCollection(collection)
+  const source = entry.kind === 'link'
+    ? saved.links.find(item => item.id === entry.id)
+    : saved.lists.find(item => item.id === entry.id)
+  if (!source) throw new Error(`This ${entry.kind} was removed in another tab. Choose another entry to move.`)
+  if (parentId !== null && !saved.lists.some(item => item.id === parentId)) {
+    throw new Error('The destination list was removed in another tab. Choose another list.')
+  }
+  if (('listId' in source ? source.listId : source.parentId) === parentId) return collection
+  const moved = 'listId' in source
+    ? saveLink(saved, { ...source, listId: parentId })
+    : saveList(saved, { ...source, parentId })
+  if (parentId === null) return moved
+  return { ...moved, lists: moved.lists.map(item => item.id === parentId ? { ...item, collapsed: false } : item) }
 }
 
 export function removeLink(collection: LinkCollection, linkId: string): LinkCollection {

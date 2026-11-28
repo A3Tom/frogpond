@@ -4,7 +4,7 @@ import type { LinkItem } from './model'
 import type { PageDetails } from './browser'
 import EntryIcon from './EntryIcon.vue'
 
-const props = defineProps<{ link: LinkItem; details?: PageDetails; managing: boolean; listName?: string }>()
+const props = defineProps<{ link: LinkItem; details?: PageDetails; managing: boolean; listName?: string; canDrag?: boolean }>()
 defineEmits<{ edit: [] }>()
 const failed = ref(false)
 watch(() => props.details?.faviconUrl, () => { failed.value = false })
@@ -13,12 +13,12 @@ const label = computed(() => props.link.name || props.details?.title || props.li
 
 <template>
   <div class="cl-entry" :data-link-id="link.id">
-    <a class="fp-link cl-link" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label}\n${link.url}`" :aria-label="listName ? `${label}, in ${listName}` : undefined">
-      <img v-if="details?.faviconUrl && !failed" class="cl-favicon" :src="details.faviconUrl" alt="" width="16" height="16" @error="failed = true" />
+    <a class="fp-link cl-link" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label}\n${link.url}`" :aria-label="listName ? `${label}, in ${listName}` : undefined" :draggable="canDrag ?? false" aria-keyshortcuts="F2" @keydown.f2.stop.prevent="$emit('edit')">
+      <img v-if="details?.faviconUrl && !failed" class="cl-favicon" :src="details.faviconUrl" alt="" width="16" height="16" draggable="false" @error="failed = true" />
       <EntryIcon v-else class="cl-favicon cl-placeholder" />
       <span class="cl-name">{{ label }}</span>
     </a>
-    <button v-if="managing" class="cl-text-button" type="button" :aria-label="`Edit ${label}`" @click="$emit('edit')">Edit</button>
+    <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit ${label}`" title="Edit link (F2)" @click="$emit('edit')">Edit</button>
   </div>
 </template>
 
