@@ -1,0 +1,133 @@
+export type LinkItem = { id: string; url: string; name: string; listId: string | null }
+export type LinkList = { id: string; name: string; parentId: string | null; collapsed: boolean }
+export type LinkCollection = { version: 1; links: LinkItem[]; lists: LinkList[] }
+
+const unsupported = 'Your saved links use an unsupported format. Your data has been retained.'
+const controls = /[\u0000-\u001f\u007f\u2028\u2029]/
+const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 && value === value.trim() && !controls.test(value)
+const name = (value: unknown, required: boolean): value is string => typeof value === 'string' && value.length <= 100 && value === value.trim() && (!required || Boolean(value)) && !controls.test(value)
+
+export const emptyCollection = (): LinkCollection => ({ version: 1, links: [], lists: [] })
+
+/** URLs are navigation targets only; do not allow executable schemes or embedded credentials. */
+export function normalizeUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 4096 || controls.test(trimmed) || /\s/.test(trimmed) || /^[./\\?#]/.test(trimmed)) {
+    throw new Error('Enter a valid web address, up to 4096 characters. HTTPS is added automatically.')
+  }
+  const explicitHttp = /^https?:\/\/[^/\\]/i.test(trimmed)
+  // A host's numeric port is not a URI scheme (for example localhost:3000).
+  const hostPort = /^(?:localhost|[^:/?#\s]+\.[^:/?#\s]+):\d+(?:[/?#]|$)/i.test(trimmed)
+  if (!explicitHttp && /^[a-z][a-z\d+.-]*:/i.test(trimmed) && !hostPort) {
+    throw new Error('Use an HTTP or HTTPS address. HTTPS is added when the prefix is omitted.')
+  }
+  let parsed: URL
+  try { parsed = new URL(explicitHttp ? trimmed : `https://${trimmed}`) } catch { throw new Error('Enter a valid HTTP or HTTPS address.') }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+    throw new Error('Use an HTTP or HTTPS address without an embedded username or password.')
+  }
+  if (parsed.href.length > 4096) throw new Error('Use an address up to 4096 characters.')
+  return parsed.href
+}
+
+/** Read only understood payloads and detach every returned record from storage. */
+export function readCollection(value: unknown): LinkCollection {
+  if (!record(value) || value.version !== 1 || !Array.isArray(value.links) || !Array.isArray(value.lists)) throw new Error(unsupported)
+  const identities = new Set<string>()
+  const lists = value.lists.map((item: unknown): LinkList => {
+    if (!record(item) || !id(item.id) || identities.has(item.id) || !name(item.name, true) ||
+      item.parentId !== null && !id(item.parentId) || typeof item.collapsed !== 'boolean') throw new Error(unsupported)
+    identities.add(item.id)
+    return { id: item.id, name: item.name, parentId: item.parentId, collapsed: item.collapsed }
+  })
+  const byId = new Map(lists.map(item => [item.id, item]))
+  for (const item of lists) {
+    if (item.parentId !== null && !byId.has(item.parentId)) throw new Error(unsupported)
+  }
+  // Iterative traversal keeps unusually deep, valid hierarchies from exhausting the stack.
+  const complete = new Set<string>()
+  for (const item of lists) {
+    const path = new Set<string>()
+    let current: LinkList | undefined = item
+    while (current && !complete.has(current.id)) {
+      if (path.has(current.id)) throw new Error(unsupported)
+      path.add(current.id)
+      current = current.parentId === null ? undefined : byId.get(current.parentId)
+    }
+    for (const key of path) complete.add(key)
+  }
+  const links = value.links.map((item: unknown): LinkItem => {
+    if (!record(item) || !id(item.id) || identities.has(item.id) || !name(item.name, false) ||
+      typeof item.url !== 'string' || item.listId !== null && (!id(item.listId) || !byId.has(item.listId))) throw new Error(unsupported)
+    let url: string
+    try { url = normalizeUrl(item.url) } catch { throw new Error(unsupported) }
+    identities.add(item.id)
+    return { id: item.id, url, name: item.name, listId: item.listId }
+  })
+  return { version: 1, links, lists }
+}
+
+/** Parent choices in visual hierarchy order; a moved list cannot target its own subtree. */
+export function listChoices(collection: LinkCollection, excludedId?: string): { id: string; label: string }[] {
+  const saved = readCollection(collection)
+  const children = new Map<string | null, LinkList[]>()
+  for (const item of saved.lists) {
+    const siblings = children.get(item.parentId) ?? []
+    siblings.push(item)
+    children.set(item.parentId, siblings)
+  }
+  const choices: { id: string; label: string }[] = []
+  const pending = (children.get(null) ?? []).map(item => ({ item, parent: '' })).reverse()
+  while (pending.length) {
+    const { item, parent } = pending.pop()!
+    if (item.id === excludedId) continue
+    const label = parent ? `${parent} / ${item.name}` : item.name
+    choices.push({ id: item.id, label })
+    for (const child of [...(children.get(item.id) ?? [])].reverse()) pending.push({ item: child, parent: label })
+  }
+  return choices
+}
+
+export function saveLink(collection: LinkCollection, link: LinkItem): LinkCollection {
+  const saved = readCollection(collection)
+  if (saved.lists.some(item => item.id === link.id)) throw new Error('This identity already belongs to a list.')
+  if (link.listId !== null && !saved.lists.some(item => item.id === link.listId)) throw new Error('Choose an existing list or Quick links.')
+  const next = { ...link, name: link.name.trim(), url: normalizeUrl(link.url) }
+  if (!name(next.name, false)) throw new Error('Use a display name on one line, up to 100 characters.')
+  const existing = saved.links.some(item => item.id === next.id)
+  return readCollection({ ...saved, links: existing ? saved.links.map(item => item.id === next.id ? next : item) : [...saved.links, next] })
+}
+
+export function saveList(collection: LinkCollection, list: LinkList): LinkCollection {
+  const saved = readCollection(collection)
+  const next = { ...list, name: list.name.trim() }
+  if (!name(next.name, true)) throw new Error('Give the list a name on one line, up to 100 characters.')
+  if (saved.links.some(item => item.id === next.id)) throw new Error('This identity already belongs to a link.')
+  if (next.parentId === next.id) throw new Error('A list cannot be moved into itself or one of its nested lists.')
+  if (next.parentId !== null) {
+    if (!saved.lists.some(item => item.id === next.parentId)) throw new Error('Choose an existing parent list or the top level.')
+    if (!listChoices(saved, next.id).some(item => item.id === next.parentId)) {
+      throw new Error('A list cannot be moved into itself or one of its nested lists.')
+    }
+  }
+  const existing = saved.lists.some(item => item.id === next.id)
+  return readCollection({ ...saved, lists: existing ? saved.lists.map(item => item.id === next.id ? next : item) : [...saved.lists, next] })
+}
+
+export function removeLink(collection: LinkCollection, linkId: string): LinkCollection {
+  const saved = readCollection(collection)
+  return { ...saved, links: saved.links.filter(item => item.id !== linkId) }
+}
+
+/** Deleting a list promotes its contents one level instead of discarding saved links. */
+export function removeList(collection: LinkCollection, listId: string): LinkCollection {
+  const saved = readCollection(collection)
+  const removed = saved.lists.find(item => item.id === listId)
+  if (!removed) return saved
+  return readCollection({
+    ...saved,
+    lists: saved.lists.filter(item => item.id !== listId).map(item => item.parentId === listId ? { ...item, parentId: removed.parentId } : item),
+    links: saved.links.map(item => item.listId === listId ? { ...item, listId: removed.parentId } : item),
+  })
+}

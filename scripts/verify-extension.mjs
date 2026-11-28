@@ -33,7 +33,8 @@ try {
   assert.equal(manifest.chrome_url_overrides?.newtab, 'index.html', 'Missing new-tab override')
   assert.match(manifest.content_security_policy?.extension_pages ?? '', /script-src 'self'/)
   assert(!/unsafe-eval|unsafe-inline|https?:/i.test(manifest.content_security_policy.extension_pages), 'Unsafe script policy')
-  assert.deepEqual(manifest.permissions, ['nativeMessaging'], 'Only the local repository helper needs browser API access')
+  assert.deepEqual(manifest.permissions, ['nativeMessaging'], 'Keep required browser API access limited to the local repository helper')
+  assert.deepEqual(manifest.optional_permissions, ['history', 'favicon'], 'Only curated link page details need optional browser API access')
   assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*'], 'Keep service access limited to the GitHub API')
 
   for (const size of ['16', '32', '48', '128']) {

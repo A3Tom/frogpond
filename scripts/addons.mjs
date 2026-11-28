@@ -34,7 +34,7 @@ export function validateMetadata(metadata) {
   }
   if (metadata.kind === 'plugin') {
     assert(metadata.views && (metadata.views.panel || metadata.views.widget), 'A plugin needs a panel or widget')
-    if (metadata.icon !== undefined) assert(metadata.icon === 'repository', 'Unsupported plugin launcher icon')
+    if (metadata.icon !== undefined) assert(['repository', 'links'].includes(metadata.icon), 'Unsupported plugin launcher icon')
     if (metadata.views.panel?.presentation !== undefined) assert(metadata.views.panel.presentation === 'drawer', 'Unsupported panel presentation')
     for (const [kind, sizes] of [['panel', ['regular', 'wide']], ['widget', ['compact', 'regular']]]) {
       const view = metadata.views[kind]

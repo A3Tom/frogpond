@@ -14,7 +14,7 @@ export function parseCatalog(value: unknown): Catalog {
     if (pkg.path !== `addons/${pkg.id}/` || !localPath(pkg.entry) || pkg.styles?.some(style => !localPath(style))) throw new Error(`Package ${pkg.id} has an invalid local path.`)
     if (pkg.kind === 'plugin') {
       if (!pkg.views || (!pkg.views.panel && !pkg.views.widget)) throw new Error(`Plugin ${pkg.id} has no display view.`)
-      if (pkg.icon !== undefined && pkg.icon !== 'repository') throw new Error(`Plugin ${pkg.id} has an unsupported launcher icon.`)
+      if (pkg.icon !== undefined && pkg.icon !== 'repository' && pkg.icon !== 'links') throw new Error(`Plugin ${pkg.id} has an unsupported launcher icon.`)
       if (pkg.views.panel?.presentation !== undefined && pkg.views.panel.presentation !== 'drawer') throw new Error(`Plugin ${pkg.id} has an unsupported panel presentation.`)
       for (const kind of ['panel', 'widget'] as const) {
         const view = pkg.views[kind]

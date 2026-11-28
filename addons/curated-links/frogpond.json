@@ -1,0 +1,17 @@
+{
+  "id": "curated.links",
+  "kind": "plugin",
+  "name": "Links",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "styles": ["style.css"],
+  "icon": "links",
+  "views": {
+    "panel": {
+      "sizes": ["regular", "wide"],
+      "positions": ["right", "left"],
+      "presentation": "drawer"
+    }
+  }
+}

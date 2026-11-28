@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "description": "A quiet place to begin: daily landscapes, a central clock, and your own to-do lists.",
   "permissions": ["nativeMessaging"],
+  "optional_permissions": ["history", "favicon"],
   "host_permissions": ["https://api.github.com/*"],
   "chrome_url_overrides": {
     "newtab": "index.html"

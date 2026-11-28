@@ -130,7 +130,7 @@ Use your chosen stable ID everywhere, including CSS scopes. IDs contain 1–80 l
 
 Panel sizes are `regular` and `wide`; widget sizes are `compact` and `regular`; positions are `left` and `right`. Declare only supported choices. The first value in each list is the initial default. Users select the actual layout in Customize; the mount API does not supply the selected size or side, so make content responsive to its container.
 
-For an icon launcher, API v1 also accepts top-level `"icon": "repository"` (the currently supported host icon token). The host keeps the package name as the button's accessible label and tooltip. A panel may add `"presentation": "drawer"` alongside `sizes` and `positions` for a sliding glass drawer. Omit these optional fields to retain the existing text launcher and floating panel. Do not implement a competing launcher or drawer outside the supplied element: Frogpond owns the outer surface, animation, focus, and closing behaviour.
+For an icon launcher, API v1 accepts top-level `"icon": "repository"` or `"icon": "links"`. The host keeps the package name as the button's accessible label and tooltip. A panel may add `"presentation": "drawer"` alongside `sizes` and `positions` for a sliding glass drawer. These are compatible API-v1 additions. Omit these optional fields to retain the existing text launcher and floating panel. Do not implement a competing launcher or drawer outside the supplied element: Frogpond owns the outer surface, animation, focus, and closing behaviour.
 
 ### `tsconfig.json`
 
@@ -391,7 +391,7 @@ The host bounds source setup/query work to 10 seconds and rejects late results a
 
 Keep credentials inside the adapter request path. Never return them as query data or include them in URLs, logs, errors, plugin settings, or cache parameters. Host secret storage is local browser storage, not an encrypted vault. Packages execute as trusted local code in the same page; this SDK boundary is not isolation from malicious packages.
 
-Live GitHub/DevOps authentication and host access are not implemented by the demos. Inspect the actual Frogpond manifest and provider requirements before implementing an integration. A plugin's metadata cannot grant Chrome/Edge permissions; additional API hosts or browser APIs may require an explicit manifest change and reload. Do not silently broaden permissions, add a backend, or promise arbitrary provider access without addressing that concrete requirement.
+Live GitHub/DevOps authentication and host access are not implemented by the demos. Inspect the actual Frogpond manifest and provider requirements before implementing an integration. A plugin's metadata cannot grant Chrome/Edge permissions; additional API hosts or browser APIs may require an explicit manifest change and reload. Frogpond declares optional `history` and `favicon` permissions for the curated links add-on; its **Use browser page details** action requests them in a user gesture. Do not silently broaden permissions, add a backend, or promise arbitrary provider access without addressing that concrete requirement.
 
 ## Preserve Frogpond's appearance
 
