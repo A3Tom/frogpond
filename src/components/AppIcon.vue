@@ -17,6 +17,7 @@ const paths: Record<string, string> = {
   leaf: 'M20 4C9 2 3 7 5 14c2 8 16 7 15-10ZM5 20 16 9M9 15h6',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
   info: 'M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  repository: 'M4 4a2 2 0 0 1 2-2h14v20H6a2 2 0 0 1-2-2V4Zm0 14a2 2 0 0 1 2-2h14M8 6h8M8 10h5',
 }
 </script>
 

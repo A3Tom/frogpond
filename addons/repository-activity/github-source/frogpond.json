@@ -1,0 +1,12 @@
+{
+  "id": "github.repositories",
+  "kind": "data-source",
+  "name": "GitHub repositories",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "capabilities": ["repository-activity"],
+  "fields": [
+    { "key": "token", "label": "GitHub personal access token", "type": "secret", "required": true }
+  ]
+}

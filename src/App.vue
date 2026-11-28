@@ -96,7 +96,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
       </div>
     </div>
     <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
-      <button v-for="plugin in pluginPanels" :key="plugin.id" class="chrome-button" type="button" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">{{ plugin.name }}</button>
+      <button v-for="plugin in pluginPanels" :key="plugin.id" class="chrome-button" :class="{ 'plugin-launcher-icon': plugin.icon }" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)"><AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" /><span v-else>{{ plugin.name }}</span></button>
     </nav>
 
     <Transition name="panel"><PhotoDetails v-if="panel === 'photo'" id="photo-panel" :photo="photo" @close="closePanel" @next="nextPhoto" @daily="todaysPhoto" /></Transition>
@@ -107,7 +107,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
       <ConnectionManager :sources="sources" :broker="broker" />
     </SettingsPanel></Transition>
     <Transition name="panel">
-      <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" @close="closePanel">
+      <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`, { 'plugin-panel--drawer': panelPlugin.views.panel?.presentation === 'drawer' && !panel?.startsWith('configure:') }]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" @close="closePanel">
         <PluginView :runtime="plugins" :plugin-id="panelPlugin.id" :kind="panel?.startsWith('configure:') ? 'settings' : 'panel'" />
       </PanelShell>
     </Transition>

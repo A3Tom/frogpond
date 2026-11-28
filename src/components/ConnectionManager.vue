@@ -63,6 +63,12 @@ function startRename(connection: Connection) { renameId.value = connection.id; r
 async function rename(id: string) {
   if (renameName.value.trim() && await run(id, () => props.broker.rename(id, renameName.value.trim()))) renameId.value = null
 }
+async function remove(connection: Connection) {
+  if (!await run(connection.id, () => props.broker.remove(connection.id))) return
+  if (editingId.value === connection.id) closeForm()
+  if (renameId.value === connection.id) renameId.value = null
+  delete errors.value[connection.id]
+}
 onMounted(() => { refresh(); unsubscribe = props.broker.subscribe(refresh) })
 onBeforeUnmount(() => { unsubscribe?.(); fields.value = {} })
 </script>
@@ -86,6 +92,7 @@ onBeforeUnmount(() => { unsubscribe?.(); fields.value = {} })
         <button v-if="sources.some(candidate => candidate.id === connection.sourceId)" class="text-button" type="button" :aria-label="`Edit ${connection.name}`" :disabled="!!busy" @click="edit(connection)">Edit</button>
         <button v-if="sources.some(candidate => candidate.id === connection.sourceId)" class="text-button" type="button" :aria-label="`Reconnect ${connection.name}`" :disabled="!!busy" @click="run(connection.id, () => broker.reconnect(connection.id))">Reconnect</button>
         <button v-if="connection.connected" class="text-button" type="button" :aria-label="`Disconnect ${connection.name}`" :disabled="!!busy" @click="run(connection.id, () => broker.disconnect(connection.id))">Disconnect</button>
+        <button class="text-button" type="button" :aria-label="`Delete ${connection.name}`" :disabled="!!busy" @click="remove(connection)">Delete</button>
       </div>
       <p v-if="busy === connection.id" class="manager-note" role="status">Updating connection…</p>
       <p v-if="errors[connection.id]" class="manager-error" role="status">{{ errors[connection.id] }}</p>

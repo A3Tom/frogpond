@@ -110,6 +110,16 @@ export class ConnectionBroker {
     return { config, credentials }
   }
   private clearCache(id: string) { for (const key of recordKeys(`cache.${id}.`)) removeRecord(key) }
+  private removeBindings(id: string) {
+    for (const key of recordKeys('preferences.')) {
+      let saved: unknown
+      try { saved = readRecord<unknown>(key) } catch { continue /* Retain unreadable or newer records. */ }
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) continue
+      const preferences = saved as Record<string, unknown>
+      if (preferences.version !== 1 || typeof preferences.enabled !== 'boolean' || typeof preferences.widget !== 'boolean' || !Array.isArray(preferences.connectionIds) || preferences.connectionIds.some(value => typeof value !== 'string')) continue
+      if (preferences.connectionIds.includes(id)) writeRecord(key, { ...preferences, connectionIds: preferences.connectionIds.filter(value => value !== id) })
+    }
+  }
   private async bounded<T>(id: string, revision: number, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const read = { revision, controller: new AbortController() }
     const reads = this.active.get(id) ?? new Set<ActiveRead>()
@@ -141,13 +151,14 @@ export class ConnectionBroker {
   async update(id: string, name: string, fields: Record<string, string>): Promise<void> {
     const current = this.get(id)
     if (!current) throw new Error('This connection no longer exists.')
-    await this.configure(id, current.sourceId, name, fields)
+    await this.configure(id, current.sourceId, name, fields, true)
   }
-  private async configure(id: string, sourceId: string, name: string, fields: Record<string, string>) {
+  private async configure(id: string, sourceId: string, name: string, fields: Record<string, string>, requireExisting = false) {
     const source = this.source(sourceId)
     const label = this.name(name)
     const prepared = await this.lock(`connection.${id}`, () => {
       const previous = this.get(id)
+      if (requireExisting && !previous) throw new Error('This connection no longer exists.')
       const { config, credentials } = this.splitFields(source, fields, credentialsRecord(id))
       const connection: Connection = { version: 1, id, sourceId, name: label, config, connected: false, revision: (previous?.revision ?? 0) + 1 }
       // Disabling the previous revision is synchronous with invalidating its private cache.
@@ -183,7 +194,7 @@ export class ConnectionBroker {
   async reconnect(id: string): Promise<void> {
     const current = this.get(id)
     if (!current) throw new Error('This connection no longer exists.')
-    await this.configure(id, current.sourceId, current.name, current.config)
+    await this.configure(id, current.sourceId, current.name, current.config, true)
   }
   async disconnect(id: string): Promise<void> {
     const previous = await this.lock(`connection.${id}`, () => {
@@ -203,6 +214,17 @@ export class ConnectionBroker {
         if (adapter.disconnect) await adapter.disconnect({ config: previous.current.config, credentials: previous.credentials, signal })
       }).catch(() => { /* Local disconnect has already completed; the optional remote hook cannot reverse it. */ })
     }
+  }
+  /** Delete this browser's saved connection, even when its source is unavailable. */
+  async remove(id: string): Promise<void> {
+    await this.lock(`connection.${id}`, () => {
+      // Removing the record first invalidates in-flight reads and setup in every tab.
+      // Deletion is local; no installed or working provider is required.
+      removeRecord(`connection.${id}`)
+      removeRecord(`credentials.${id}`)
+      this.clearCache(id)
+      this.removeBindings(id)
+    })
   }
   private result(id: string, cached: CachedQuery): QueryResult {
     return { connectionId: id, status: cached.error ? cached.data === undefined ? 'error' : 'stale' : Date.now() - (cached.fetchedAt ?? 0) < FRESH_FOR ? 'fresh' : 'stale', ...(cached.data !== undefined ? { data: cached.data, fetchedAt: cached.fetchedAt } : {}), ...(cached.error ? { error: cached.error } : {}) }

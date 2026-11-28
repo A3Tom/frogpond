@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["./**/*.ts", "./**/*.vue", "../../src/plugins/sdk.ts"],
+  "exclude": ["./dist", "./helper"]
+}

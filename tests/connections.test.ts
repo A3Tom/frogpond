@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionBroker } from '../src/plugins/connections'
-import { PREFIX, recordKeys } from '../src/plugins/records'
+import { PREFIX, readRecord, recordKeys, writeRecord } from '../src/plugins/records'
 import type { InstalledSource, SourceInstance } from '../src/plugins/sdk'
 
 /** A serial lock queue, with browser-style cancellation only before acquisition. */
@@ -139,5 +139,69 @@ describe('shared connections', () => {
     await vi.advanceTimersByTimeAsync(10_001)
     expect(stale).toHaveBeenCalledWith(expect.objectContaining({ status: 'stale', data: { count: 1 } }))
     expect(await timedOut).toMatchObject({ status: 'stale', data: { count: 1 }, error: expect.stringContaining('10 seconds') })
+  })
+
+  it('deletes saved credentials, cache and compatible plugin bindings without an installed source', async () => {
+    let installed = [source]
+    const first = broker({ connect: async () => {}, query: async () => ({ private: 'saved result' }) }, () => installed)
+    const id = await first.create(source.id, 'Engineering', { team: 'Engineering', token: 'secret' })
+    const other = await first.create(source.id, 'Platform', { team: 'Platform', token: 'other-secret' })
+    await first.query(id, 'items', {})
+    await first.query(other, 'items', {})
+    const preferences = { version: 1, enabled: true, widget: true, panelSide: 'right', widgetSide: 'left', panelSize: 'wide', widgetSize: 'compact', connectionIds: [id, other], futureOption: 'keep' }
+    writeRecord('preferences.demo.items', preferences)
+    writeRecord('preferences.unknown', { version: 2, connectionIds: [id], futureData: 'keep' })
+    writeRecord('plugin.demo.items', { filter: 'keep' })
+    const unknownBefore = localStorage.getItem(PREFIX + 'preferences.unknown')
+    installed = []
+    await first.remove(id)
+    expect(first.get(id)).toBeNull()
+    expect(localStorage.getItem(PREFIX + `credentials.${id}`)).toBeNull()
+    expect(recordKeys(`cache.${id}.`)).toEqual([])
+    expect(readRecord('preferences.demo.items')).toEqual({ ...preferences, connectionIds: [other] })
+    expect(localStorage.getItem(PREFIX + 'preferences.unknown')).toBe(unknownBefore)
+    expect(readRecord('plugin.demo.items')).toEqual({ filter: 'keep' })
+    expect(first.get(other)?.connected).toBe(true)
+    expect(readRecord(`credentials.${other}`)).toEqual({ token: 'other-secret' })
+    expect(recordKeys(`cache.${other}.`)).toHaveLength(1)
+  })
+
+  it('cancels old reads and setup after deletion without recreating saved records', async () => {
+    const response = deferred<{ private: string }>()
+    const setup = deferred<void>()
+    let delaySetup = false
+    const adapter: SourceInstance = { connect: () => delaySetup ? setup.promise : Promise.resolve(), query: () => response.promise }
+    const first = broker(adapter)
+    const second = broker(adapter)
+    const id = await first.create(source.id, 'Engineering', { team: 'Engineering', token: 'secret' })
+    const reading = first.query(id, 'items', {})
+    await flush()
+    await second.remove(id)
+    response.resolve({ private: 'old data' })
+    expect(await reading).toMatchObject({ status: 'error' })
+    expect(recordKeys(`cache.${id}.`)).toEqual([])
+    const pendingId = await first.create(source.id, 'Platform', { team: 'Platform' })
+    delaySetup = true
+    const reconnecting = first.update(pendingId, 'Platform', { team: 'Platform', token: 'new-secret' })
+    const rejected = expect(reconnecting).rejects.toThrow()
+    await flush()
+    await second.remove(pendingId)
+    setup.resolve()
+    await rejected
+    expect(first.get(pendingId)).toBeNull()
+    expect(localStorage.getItem(PREFIX + `credentials.${pendingId}`)).toBeNull()
+  })
+
+  it('rejects edits already queued behind a deletion instead of recreating the connection', async () => {
+    const first = broker({ connect: async () => {}, query: async () => null })
+    const id = await first.create(source.id, 'Engineering', { team: 'Engineering' })
+    const deleting = first.remove(id)
+    // The edit observes the old record before the asynchronous deletion acquires its lock.
+    const updating = first.update(id, 'Engineering', { team: 'Changed', token: 'secret' })
+    const rejected = expect(updating).rejects.toThrow('no longer exists')
+    await deleting
+    await rejected
+    expect(first.get(id)).toBeNull()
+    expect(localStorage.getItem(PREFIX + `credentials.${id}`)).toBeNull()
   })
 })

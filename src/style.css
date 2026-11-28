@@ -153,9 +153,19 @@ p, h1, h2, h3 { margin: 0; }
 /* Plugin chrome and the version-1 author theme. Plugin CSS remains content-scoped. */
 .plugin-launcher { position: absolute; z-index: 3; bottom: 107px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 48px); display: flex; gap: 8px 20px; overflow-x: auto; padding: 3px 12px; border-radius: 12px; background: #15251b55; backdrop-filter: blur(8px); scrollbar-width: thin; }
 .plugin-launcher .chrome-button { flex-shrink: 0; font-size: 13px; }
+.plugin-launcher .plugin-launcher-icon { justify-content: center; width: 40px; height: 40px; padding: 8px; border-radius: 10px; }
+.plugin-launcher-icon:hover, .plugin-launcher-icon[aria-expanded=true] { background: #ffffff12; }
 .plugin-panel { right: 30px; bottom: 155px; width: 366px; max-width: calc(100% - 40px); max-height: calc(100svh - 190px); display: flex; flex-direction: column; }
 .plugin-panel--left { right: auto; left: 30px; }
 .plugin-panel--wide { width: 540px; }
+.plugin-panel.plugin-panel--drawer { top: 18px; right: 18px; bottom: 18px; width: 366px; max-height: calc(100svh - 36px); max-width: calc(100% - 36px); }
+.plugin-panel--drawer.plugin-panel--wide { width: 480px; }
+.plugin-panel--drawer.plugin-panel--left { left: 18px; right: auto; }
+.plugin-panel--drawer > .panel-header { flex-shrink: 0; padding-top: 28px; }
+.plugin-panel--drawer > .plugin-view { flex: 1; }
+.plugin-panel--drawer.panel-enter-active, .plugin-panel--drawer.panel-leave-active { transition: opacity .22s ease, transform .26s cubic-bezier(.2,.7,.2,1); }
+.plugin-panel--drawer.panel-enter-from, .plugin-panel--drawer.panel-leave-to { opacity: 0; transform: translateX(calc(100% + 24px)); }
+.plugin-panel--drawer.plugin-panel--left.panel-enter-from, .plugin-panel--drawer.plugin-panel--left.panel-leave-to { transform: translateX(calc(-100% - 24px)); }
 .plugin-view { min-height: 0; padding: 0 24px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffffff25 transparent; overflow-wrap: anywhere; }
 .plugin-widgets { position: absolute; inset: 106px 30px 205px; pointer-events: none; display: flex; justify-content: space-between; gap: 20px; }
 .widget-column { display: flex; flex-direction: column; gap: 16px; width: min(25vw, 310px); overflow-y: auto; scrollbar-width: thin; pointer-events: none; }
@@ -185,6 +195,7 @@ p, h1, h2, h3 { margin: 0; }
 }
 @media (max-width: 540px) {
   .plugin-panel { left: 12px; right: 12px; bottom: 144px; width: auto; max-width: none; max-height: calc(100svh - 165px); }
+  .plugin-panel.plugin-panel--drawer { left: 10px; right: 10px; top: 10px; bottom: 10px; width: auto; max-width: none; max-height: calc(100svh - 20px); }
   .plugin-launcher { max-width: calc(100% - 24px); }
   .plugin-widgets { inset-inline: 12px; }
   .plugin-widget > header { padding: 10px; }

@@ -1,0 +1,12 @@
+{
+  "id": "local.repositories",
+  "kind": "data-source",
+  "name": "Local repositories",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "capabilities": ["repository-activity"],
+  "fields": [
+    { "key": "root", "label": "Repositories directory (absolute path)", "type": "text", "required": true }
+  ]
+}

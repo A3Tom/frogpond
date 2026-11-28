@@ -33,8 +33,8 @@ try {
   assert.equal(manifest.chrome_url_overrides?.newtab, 'index.html', 'Missing new-tab override')
   assert.match(manifest.content_security_policy?.extension_pages ?? '', /script-src 'self'/)
   assert(!/unsafe-eval|unsafe-inline|https?:/i.test(manifest.content_security_policy.extension_pages), 'Unsafe script policy')
-  assert.equal(manifest.permissions?.length ?? 0, 0, 'The baseline should not request permissions')
-  assert.equal(manifest.host_permissions?.length ?? 0, 0, 'The baseline should not request host access')
+  assert.deepEqual(manifest.permissions, ['nativeMessaging'], 'Only the local repository helper needs browser API access')
+  assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*'], 'Keep service access limited to the GitHub API')
 
   for (const size of ['16', '32', '48', '128']) {
     const icon = await readFile(await localAsset(manifest.icons?.[size]))

@@ -130,6 +130,8 @@ Use your chosen stable ID everywhere, including CSS scopes. IDs contain 1–80 l
 
 Panel sizes are `regular` and `wide`; widget sizes are `compact` and `regular`; positions are `left` and `right`. Declare only supported choices. The first value in each list is the initial default. Users select the actual layout in Customize; the mount API does not supply the selected size or side, so make content responsive to its container.
 
+For an icon launcher, API v1 also accepts top-level `"icon": "repository"` (the currently supported host icon token). The host keeps the package name as the button's accessible label and tooltip. A panel may add `"presentation": "drawer"` alongside `sizes` and `positions` for a sliding glass drawer. Omit these optional fields to retain the existing text launcher and floating panel. Do not implement a competing launcher or drawer outside the supplied element: Frogpond owns the outer surface, animation, focus, and closing behaviour.
+
 ### `tsconfig.json`
 
 ```json
