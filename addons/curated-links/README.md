@@ -14,9 +14,11 @@ npm run addons:install -- addons/curated-links/dist
 node scripts/verify-extension.mjs
 ```
 
-The first core build supplies the launcher icon and optional browser permission declarations. Later plugin updates need only the plugin build and install commands. The compiled package lives in `addons/curated-links/dist`; the installer retains its durable copy and restores it on future core builds. This package uses the repository's existing toolchain, with no extra installation required.
+The first core build supplies the launcher icon, optional browser permission declarations, and support for widgets under the clock. If updating an older Frogpond build, rebuild core once for this placement. Later plugin updates need only the plugin build and install commands. The compiled package lives in `addons/curated-links/dist`; the installer retains its durable copy and restores it on future core builds. This package uses the repository's existing toolchain, with no extra installation required.
 
 Reload Frogpond at `chrome://extensions` or `edge://extensions`, open a fresh new tab, and enable **Links** in **Customize**. Choose its side and regular/wide size there. Existing tabs need reloading to use updated code.
+
+Turn on **Show Links widget** in **Customize → Plugins → Links** to display your favourites under the clock. The widget follows the clock's Center or Upper placement.
 
 ## Curate links
 
@@ -29,6 +31,14 @@ Reload Frogpond at `chrome://extensions` or `edge://extensions`, open a fresh ne
 - Expand **Move or delete** inside the editor to change a link's list or a list's parent using the keyboard or touch, or delete it. Dragging is paused while an inline creation or edit is open, keeping its draft in place. A list cannot be placed inside itself or its descendants. Deleting a list promotes its links and nested lists to its parent, retaining all links.
 - Each link is one line: a favicon (or a small folded-page icon) and its custom display name, the visited page's title, or its address, in that order. Long labels truncate visually; the full label and address are available on hover. Links open in a new tab.
 
+## Favourite quick links
+
+Hover over a link or focus its row, then click its star to add it to favourites. **Manage** keeps the stars visible, and they are always available on touch screens. Filled stars identify favourites. Click again to remove a favourite; the original link stays in its list.
+
+The Links widget shows favourites from every list, including collapsed lists, in their own saved order. Each quick link displays a favicon above a single-line name, truncated with an ellipsis when needed. The full name and address are available on hover. Page titles and icons use the same optional browser details as the drawer; otherwise the widget uses custom names or addresses and a placeholder icon.
+
+Drag quick links to rearrange them, or press **Alt+Left** or **Alt+Right** while a quick link has focus. New favourites append at the end. Reordering never changes a link's parent list. Renaming, moving, and collapsing lists retain favourites; deleting a link removes it from the widget. The drawer and widget update together across open tabs.
+
 ## Page titles and favicons
 
 Click **Use browser page details** in the drawer and accept the browser's optional `history` and `favicon` permissions. These apply to the extension and can be revoked in the browser's extension settings. Browser history permission permits history access; this plugin only looks up the addresses you have saved. It never edits history.
@@ -37,10 +47,10 @@ For a saved address with an exact visit in the current browser profile, the plug
 
 Details refresh when the drawer opens, when the window regains focus, or when you choose **Refresh page details**. There is no polling. Path, query, and fragment remain part of the address identity, so a different page on the same site cannot lend its title. If a history search cannot return an exact title, the address remains the fallback.
 
-Before permissions are granted, or in a Vite preview without extension APIs, custom names and addresses still work with placeholder icons. Page details are temporary and are not saved in the plugin record. Removing history restores the fallback at the next refresh. The plugin stores its links, list hierarchy, custom names, and collapse choices in Frogpond's scoped local storage, shared across this profile's new tabs. Unsupported saved formats are retained and shown as an error rather than overwritten. The separate `pinned.links` example and its saved data are unchanged.
+Before permissions are granted, or in a Vite preview without extension APIs, custom names and addresses still work with placeholder icons. Page details are temporary and are not saved in the plugin record. Removing history restores the fallback at the next refresh. The plugin stores its links, list hierarchy, custom names, collapse choices, and favourite order in Frogpond's scoped local storage, shared across this profile's new tabs. Version 1 collections migrate to version 2 with no favourites, retaining every existing link and list; the migrated record is written only when you make a change. Unsupported saved formats are retained and shown as an error rather than overwritten. The separate `pinned.links` example and its saved data are unchanged.
 
 ## Verification
 
-The package tests cover storage validation, HTTPS defaults, inline link/list creation and editing, keyboard cancellation and focus restoration, retained drafts across other-tab changes, drag/drop reparenting and invalid destinations, nested moves and deletion, naming and icon fallbacks, browser permission/error/cancellation behaviour, and drawer interactions. Run its build/typecheck and Frogpond's `npm run check` after host changes.
+The package tests cover storage migration and validation, favourites and their order, HTTPS defaults, inline link/list creation and editing, keyboard cancellation and focus restoration, retained drafts across other-tab changes, drag/drop reparenting and invalid destinations, nested moves and deletion, naming and icon fallbacks, browser permission/error/cancellation behaviour, and drawer/widget interactions. Run its build/typecheck and Frogpond's `npm run check` after host changes.
 
-In an unpacked Chrome or Edge extension, check enabling and opening the drawer, hover **+** on a nested or collapsed list, create both links and lists inline, enter addresses without a scheme, F2 to edit, Tab from display name to address, Enter/Escape in either field, invalid-entry retry, accepting/denying page details, visited/unvisited links, saving and reloading, dragging links and complete list branches into lists and back to the root, self/descendant rejection, cancelled drags, moving and deleting through the inline options, focus restoration, and narrow/short windows. A development server uses the empty baseline catalog; a built preview uses different browser storage and cannot verify extension permissions or CSP.
+In an unpacked Chrome or Edge extension, check enabling and opening the drawer, hover **+** on a nested or collapsed list, create both links and lists inline, enter addresses without a scheme, F2 to edit, Tab from display name to address, Enter/Escape in either field, invalid-entry retry, accepting/denying page details, visited/unvisited links, saving and reloading, dragging links and complete list branches into lists and back to the root, self/descendant rejection, cancelled drags, moving and deleting through the inline options, and focus restoration. Enable the widget, favourite links from different lists, reorder with dragging and the keyboard, check updates between the drawer, widget, and another tab, and check Center/Upper clock placement in narrow/short windows. With many favourites, scroll to the last tile. A development server uses the empty baseline catalog; a built preview uses different browser storage and cannot verify extension permissions or CSP.

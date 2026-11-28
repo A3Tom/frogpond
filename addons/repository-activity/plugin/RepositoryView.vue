@@ -376,7 +376,6 @@ void load()
 [data-plugin="repository.activity"] .ra-arrange:hover { background: #ffffff0d; color: white; }
 [data-plugin="repository.activity"] .ra-repositories { gap: 4px; }
 [data-plugin="repository.activity"] .ra-repository { min-width: 0; padding: 8px 9px; border: 1px solid var(--fp-line, var(--line)); border-radius: 8px; background: #ffffff05; }
-[data-plugin="repository.activity"] .ra-repository[draggable="true"] { cursor: grab; }
 [data-plugin="repository.activity"] .ra-repository--dragging { opacity: .45; }
 [data-plugin="repository.activity"] .ra-repository--drop { border-color: var(--fp-accent, var(--accent)); background: #ffffff12; }
 [data-plugin="repository.activity"] .ra-order-controls { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; border-top: 1px solid #ffffff0c; padding-top: 5px; }

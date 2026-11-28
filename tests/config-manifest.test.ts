@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WORKSPACE_STORAGE_KEY } from '../src/composables/useWorkspace'
+import { parseWorkspace, WORKSPACE_STORAGE_KEY } from '../src/composables/useWorkspace'
 import { ConnectionBroker } from '../src/plugins/connections'
 import { PREFIX, readRecord, subscribeRecords, writeRecord } from '../src/plugins/records'
 import type { Connection, InstalledSource } from '../src/plugins/sdk'
@@ -23,7 +23,8 @@ const source: InstalledSource = {
 const workspace = (): Workspace => ({
   version: 1, lists: [{ id: 'today', name: 'Today', tasks: [{ id: 'task', title: 'Keep this task', completed: false, createdAt: '2026-11-28T12:00:00Z' }] }],
   activeListId: 'today', settings: { name: 'Alex', clockFormat: '24', showSeconds: false, showGreeting: true, showQuote: true,
-    showTodos: true, todoPosition: 'right', clockPosition: 'center', overlay: 0.24 }, photoOffset: 2, photoDate: '2026-11-28',
+    showTodos: true, customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false,
+    todoPosition: 'right', clockPosition: 'center', overlay: 0.24 }, photoOffset: 2, photoDate: '2026-11-28',
 })
 const preferences = () => ({ version: 1, enabled: true, widget: true, hidden: false, panelSide: 'right', widgetSide: 'left',
   panelSize: 'regular', widgetSize: 'compact', connectionIds: ['connection-id'] })
@@ -36,6 +37,44 @@ beforeEach(() => { localStorage.clear(); vi.stubGlobal('navigator', { locks: new
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('global configuration manifests', () => {
+  it('round trips independent icon-only choices and accepts older manifests without them', async () => {
+    const current = workspace()
+    Object.assign(current.settings, { customizeIconOnly: true, locationIconOnly: false, todoIconOnly: true, frogpondIconOnly: true })
+    const exported = parseConfigManifest(createConfigManifest(current))
+    await applyConfigManifest(exported)
+    expect(JSON.parse(localStorage.getItem(WORKSPACE_STORAGE_KEY)!).settings)
+      .toMatchObject({ customizeIconOnly: true, locationIconOnly: false, todoIconOnly: true, frogpondIconOnly: true })
+    const legacy = JSON.parse(JSON.stringify(manifest()))
+    for (const key of ['customizeIconOnly', 'locationIconOnly', 'todoIconOnly', 'frogpondIconOnly']) delete legacy.workspace.settings[key]
+    await applyConfigManifest(parseConfigManifest(JSON.stringify(legacy)))
+    const restored = parseWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY)!)!
+    expect(restored.settings).toMatchObject({ customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false })
+    expect(restored.lists).toEqual(workspace().lists)
+    expect(restored.settings.name).toBe('Alex')
+  })
+
+  it.each(['customizeIconOnly', 'locationIconOnly', 'todoIconOnly', 'frogpondIconOnly'])('rejects invalid %s values before importing any data', async key => {
+    const original = JSON.stringify(workspace())
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, original)
+    for (const value of ['true', 1, null]) {
+      const incoming = manifest()
+      Object.assign(incoming.workspace.settings, { [key]: value })
+      expect(() => parseConfigManifest(JSON.stringify(incoming))).toThrow('workspace settings')
+      await expect(applyConfigManifest(incoming)).rejects.toThrow('workspace settings')
+      expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe(original)
+    }
+  })
+
+  it('round trips widget placement under the clock and rejects it for panel placement', async () => {
+    const clockPreferences = { ...preferences(), widgetSide: 'clock' }
+    writeRecord('preferences.demo.items', clockPreferences)
+    const exported = parseConfigManifest(createConfigManifest(workspace()))
+    await applyConfigManifest(exported)
+    expect(readRecord('preferences.demo.items')).toEqual(clockPreferences)
+    exported.addons['preferences.demo.items'] = { version: 1, value: { ...clockPreferences, panelSide: 'clock' } }
+    expect(() => parseConfigManifest(JSON.stringify(exported))).toThrow()
+  })
+
   it('exports live settings/tasks and all scoped plugin records while excluding credentials, caches, and unrelated data', () => {
     writeRecord('preferences.demo.items', { ...preferences(), hidden: true, enabled: false })
     writeRecord('plugin.demo.items', { version: 8, filter: 'open' })

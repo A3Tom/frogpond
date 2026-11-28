@@ -15,6 +15,7 @@ import { createPluginRuntime } from './plugins/runtime'
 import type { Side } from './plugins/sdk'
 import { useWorkspace } from './composables/useWorkspace'
 import { useClock } from './composables/useClock'
+import { useClockWidgetLayout } from './composables/useClockWidgetLayout'
 import { getDailyPhoto, type BackgroundPhoto } from './services/photos'
 import { applyConfigManifest, type ConfigManifest } from './services/configManifest'
 
@@ -31,9 +32,12 @@ const panelPlugin = computed(() => {
 })
 const pluginPanels = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && plugin.views.panel))
 const widgetPlugins = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && preferences[plugin.id]?.widget && plugin.views.widget))
+const clockWidgetPlugins = computed(() => widgetPlugins.value.filter(plugin => preferences[plugin.id]?.widgetSide === 'clock'))
+const sideWidgetPlugins = computed(() => widgetPlugins.value.filter(plugin => preferences[plugin.id]?.widgetSide !== 'clock'))
 const widgetSides: Side[] = ['left', 'right']
 watch(panelPlugin, (plugin) => { if (!plugin && (panel.value?.startsWith('plugin:') || panel.value?.startsWith('configure:'))) closePanel() })
 const surface = ref<HTMLElement>()
+useClockWidgetLayout(surface)
 let lastTrigger: HTMLElement | null = null
 const fallback = ref<BackgroundPhoto | null>(null)
 const dailyPhoto = computed(() => getDailyPhoto(now.value, state.photoDate === dateKey.value ? state.photoOffset : 0))
@@ -42,6 +46,9 @@ watch(() => dailyPhoto.value.id, () => { fallback.value = null })
 watch(dateKey, () => resetPhotoOffset())
 watch(() => state.settings.showTodos, (visible) => { if (!visible && panel.value === 'todos') closePanel() })
 const remainingTasks = computed(() => state.lists.reduce((sum, list) => sum + list.tasks.filter(task => !task.completed).length, 0))
+const todoButtonLabel = computed(() => remainingTasks.value
+  ? `To-do, ${remainingTasks.value} ${remainingTasks.value === 1 ? 'task' : 'tasks'} remaining` : 'To-do')
+const locationButtonLabel = computed(() => `About this place: ${photo.value.location}, ${photo.value.country}`)
 const thoughts = [
   'Make a little room for what matters.',
   'Small steps still take you somewhere.',
@@ -56,6 +63,7 @@ async function togglePanel(name: Panel, event?: Event) {
   if (panel.value === name) { closePanel(); return }
   lastTrigger = (event?.currentTarget as HTMLElement | undefined) ?? (document.activeElement as HTMLElement | null)
   panel.value = name
+  if (surface.value) surface.value.scrollTop = 0
   await nextTick()
   surface.value?.querySelector<HTMLElement>('.panel-shell button')?.focus({ preventScroll: true })
 }
@@ -87,29 +95,26 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
   <main ref="surface" class="new-tab" :class="{ 'todos-on-left': state.settings.todoPosition === 'left' }">
     <PhotoBackground :photo="dailyPhoto" :overlay="state.settings.overlay" @fallback="fallback = $event" />
     <header class="page-header">
-      <div class="wordmark" aria-label="Frogpond"><AppIcon name="leaf" :size="23" /><span>frogpond</span></div>
-      <button class="customize-button chrome-button" type="button" aria-controls="settings-panel" :aria-expanded="panel === 'settings'" data-panel-trigger @click="togglePanel('settings', $event)"><AppIcon name="settings" :size="19" /><span>Customize</span></button>
+      <div class="wordmark" role="img" aria-label="Frogpond" title="Frogpond"><AppIcon name="leaf" :size="23" /><span v-if="!state.settings.frogpondIconOnly">frogpond</span></div>
+      <button class="customize-button chrome-button chrome-button--right" :class="{ 'chrome-button--icon-only': state.settings.customizeIconOnly }" type="button" aria-label="Customize" title="Customize" aria-controls="settings-panel" :aria-expanded="panel === 'settings'" data-panel-trigger @click="togglePanel('settings', $event)"><AppIcon name="settings" :size="19" /><span v-if="!state.settings.customizeIconOnly">Customize</span></button>
     </header>
 
-    <ClockWidget :time="time" :period="period" :date-label="dateLabel" :greeting="greeting" :settings="state.settings" />
+    <ClockWidget :time="time" :period="period" :date-label="dateLabel" :greeting="greeting" :settings="state.settings">
+      <div v-if="clockWidgetPlugins.length" class="clock-widgets">
+        <section v-for="plugin in clockWidgetPlugins" :key="plugin.id" class="clock-plugin-widget" :class="`clock-plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
+          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" />
+        </section>
+      </div>
+    </ClockWidget>
 
-    <div v-if="widgetPlugins.length" class="plugin-widgets">
+    <div v-if="sideWidgetPlugins.length" class="plugin-widgets">
       <div v-for="side in widgetSides" :key="side" class="widget-column" :class="`widget-column--${side}`">
-        <section v-for="plugin in widgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="`plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
+        <section v-for="plugin in sideWidgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="`plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
           <header><h2>{{ plugin.name }}</h2><button v-if="plugin.views.panel" class="text-button" type="button" :aria-label="`Open ${plugin.name}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">Open</button></header>
           <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" />
         </section>
       </div>
     </div>
-    <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
-      <div class="plugin-launcher-items">
-        <button v-for="plugin in pluginPanels" :key="plugin.id" class="plugin-launcher-button" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">
-          <AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" />
-          <span v-if="!plugin.icon" class="plugin-launcher-label">{{ plugin.name }}</span>
-        </button>
-      </div>
-    </nav>
-
     <Transition name="panel"><PhotoDetails v-if="panel === 'photo'" id="photo-panel" :photo="photo" @close="closePanel" @next="nextPhoto" @daily="todaysPhoto" /></Transition>
     <Transition name="panel"><TodoPanel v-if="panel === 'todos' && state.settings.showTodos" id="todo-panel" @close="closePanel" /></Transition>
     <Transition name="panel"><SettingsPanel v-if="panel === 'settings'" id="settings-panel" :settings="state.settings" @close="closePanel" @update="updateSettings">
@@ -125,10 +130,18 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
     </Transition>
 
     <p v-if="storageError" class="storage-notice" role="status"><AppIcon name="info" :size="16" />{{ storageError }}</p>
-    <footer class="page-footer">
-      <button class="location-button chrome-button" type="button" aria-controls="photo-panel" :aria-expanded="panel === 'photo'" data-panel-trigger @click="togglePanel('photo', $event)"><AppIcon name="pin" :size="18" /><span><span class="location-name">{{ photo.location }}, {{ photo.country }}</span><span class="location-hint">About this place <AppIcon name="info" :size="12" /></span></span></button>
+    <footer class="page-footer" :class="{ 'page-footer--with-plugins': pluginPanels.length }">
+      <button class="location-button chrome-button" :class="{ 'chrome-button--icon-only': state.settings.locationIconOnly, 'chrome-button--right': state.settings.todoPosition === 'left' }" type="button" :aria-label="locationButtonLabel" :title="locationButtonLabel" aria-controls="photo-panel" :aria-expanded="panel === 'photo'" data-panel-trigger @click="togglePanel('photo', $event)"><AppIcon name="pin" :size="18" /><span v-if="!state.settings.locationIconOnly"><span class="location-name">{{ photo.location }}, {{ photo.country }}</span><span class="location-hint">About this place <AppIcon name="info" :size="12" /></span></span></button>
+      <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
+        <div class="plugin-launcher-items">
+          <button v-for="plugin in pluginPanels" :key="plugin.id" class="plugin-launcher-button" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">
+            <AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" />
+            <span v-if="!plugin.icon" class="plugin-launcher-label">{{ plugin.name }}</span>
+          </button>
+        </div>
+      </nav>
       <p v-if="state.settings.showQuote" class="daily-thought">{{ thought }}</p>
-      <button v-if="state.settings.showTodos" class="todo-trigger chrome-button" type="button" aria-controls="todo-panel" :aria-expanded="panel === 'todos'" data-panel-trigger @click="togglePanel('todos', $event)"><AppIcon name="list" :size="18" /><span>To-do</span><span v-if="remainingTasks" class="todo-count">{{ remainingTasks > 99 ? '99+' : remainingTasks }}</span></button>
+      <button v-if="state.settings.showTodos" class="todo-trigger chrome-button" :class="{ 'chrome-button--icon-only': state.settings.todoIconOnly, 'chrome-button--right': state.settings.todoPosition === 'right' }" type="button" :aria-label="todoButtonLabel" :title="todoButtonLabel" aria-controls="todo-panel" :aria-expanded="panel === 'todos'" data-panel-trigger @click="togglePanel('todos', $event)"><AppIcon name="list" :size="18" /><span v-if="!state.settings.todoIconOnly">To-do</span><span v-if="remainingTasks && !state.settings.todoIconOnly" class="todo-count" aria-hidden="true">{{ remainingTasks > 99 ? '99+' : remainingTasks }}</span></button>
     </footer>
   </main>
 </template>

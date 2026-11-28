@@ -75,4 +75,18 @@ describe('curated link entry', () => {
     expect(event.defaultPrevented).toBe(true)
     view.unmount()
   })
+
+  it('toggles favourites independently from opening or editing the link', async () => {
+    const view = mount(LinkEntry, { props: { link, details, managing: false } })
+    const favourite = view.get('button[aria-label="Favourite Reference documentation"]')
+    expect(favourite.attributes('aria-pressed')).toBe('false')
+    await favourite.trigger('click')
+    expect(view.emitted('favourite')).toHaveLength(1)
+    expect(view.emitted('edit')).toBeUndefined()
+    await view.setProps({ favourite: true })
+    expect(favourite.attributes('aria-pressed')).toBe('true')
+    expect(favourite.classes()).toContain('cl-favourite-visible')
+    expect(favourite.attributes('title')).toBe('Remove from favourites')
+    view.unmount()
+  })
 })

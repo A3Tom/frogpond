@@ -70,7 +70,8 @@ async function createList(view: VueWrapper, name: string, parentId = '') {
 
 function savedLinks(): LinkCollection {
   return {
-    version: 1,
+    version: 2,
+    favouriteIds: [],
     lists: [
       { id: 'work', name: 'Work', parentId: null, collapsed: false },
       { id: 'docs', name: 'Docs', parentId: 'work', collapsed: false },
@@ -99,6 +100,53 @@ function listHeading(view: VueWrapper, id: string) {
 }
 
 describe('curated links drawer', () => {
+  it('favourites links from any list without moving them, migrating legacy links on the first save', async () => {
+    const { favouriteIds: _favourites, ...legacy } = savedLinks()
+    const state = setup({ ...legacy, version: 1 })
+    const view = state.open()
+    await flushPromises()
+    expect(state.write).not.toHaveBeenCalled()
+    await view.get('[aria-label="Favourite Guide"]').trigger('click')
+    await view.get('[aria-label="Favourite Start"]').trigger('click')
+    expect(state.saved()).toEqual({ ...savedLinks(), favouriteIds: ['guide', 'quick'] })
+    expect(view.get('[aria-label="Favourite Guide"]').attributes('aria-pressed')).toBe('true')
+    await view.get('[aria-label="Favourite Guide"]').trigger('click')
+    expect(state.saved().favouriteIds).toEqual(['quick'])
+    expect(state.saved().links).toEqual(legacy.links)
+  })
+
+  it('uses the latest favourites when saving and reflects widget or other-tab changes', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    state.update({ ...state.saved(), favouriteIds: ['guide'] }, false)
+    await view.get('[aria-label="Favourite Start"]').trigger('click')
+    expect(state.saved().favouriteIds).toEqual(['guide', 'quick'])
+    state.update({ ...state.saved(), favouriteIds: ['quick'] })
+    await flushPromises()
+    expect(view.get('[aria-label="Favourite Guide"]').attributes('aria-pressed')).toBe('false')
+    expect(view.get('[aria-label="Favourite Start"]').attributes('aria-pressed')).toBe('true')
+
+    const current = state.saved()
+    state.update({ ...current, links: current.links.filter(link => link.id !== 'guide') }, false)
+    await view.get('[aria-label="Favourite Guide"]').trigger('click')
+    expect(view.get('[role="alert"]').text()).toContain('removed in another tab')
+    expect(state.saved().links.some(link => link.id === 'guide')).toBe(false)
+  })
+
+  it('preserves a widget reorder during an inline edit and removes a deleted link from favourites', async () => {
+    const state = setup({ ...savedLinks(), favouriteIds: ['quick', 'guide'] })
+    const view = state.open()
+    await view.get('[aria-label="Edit Guide"]').trigger('click')
+    await field(view, 'Display name').setValue('My guide')
+    state.update({ ...state.saved(), favouriteIds: ['guide', 'quick'] })
+    await view.get('form.cl-edit-row').trigger('submit')
+    expect(state.saved().favouriteIds).toEqual(['guide', 'quick'])
+    expect(view.get('[aria-label="Favourite My guide"]').attributes('aria-pressed')).toBe('true')
+    await view.get('[aria-label="Edit My guide"]').trigger('click')
+    await button(view, 'Delete link').trigger('click')
+    expect(state.saved().favouriteIds).toEqual(['quick'])
+  })
+
   it('adds an unnamed quick link with its URL and placeholder, then edits its display name', async () => {
     const state = setup()
     const view = state.open()

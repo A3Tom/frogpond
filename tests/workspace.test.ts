@@ -36,6 +36,42 @@ afterEach(() => {
 })
 
 describe('persistent workspace', () => {
+  it('defaults to labelled buttons and saves each icon-only preference independently across reloads', async () => {
+    const { useWorkspace, WORKSPACE_STORAGE_KEY } = await import('../src/composables/useWorkspace')
+    const workspace = useWorkspace()
+    expect(workspace.state.settings).toMatchObject({ customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false })
+    const taskId = workspace.addTask(workspace.state.activeListId, 'Keep this task')
+    workspace.updateSettings({ customizeIconOnly: true, todoIconOnly: true, frogpondIconOnly: true })
+    expect(JSON.parse(storage.getItem(WORKSPACE_STORAGE_KEY)!).settings).toMatchObject({ customizeIconOnly: true, locationIconOnly: false, todoIconOnly: true, frogpondIconOnly: true })
+    vi.resetModules()
+    const reloaded = (await import('../src/composables/useWorkspace')).useWorkspace()
+    expect(reloaded.state.settings).toMatchObject({ customizeIconOnly: true, locationIconOnly: false, todoIconOnly: true, frogpondIconOnly: true })
+    expect(reloaded.state.lists[0]!.tasks[0]!.id).toBe(taskId)
+    reloaded.updateSettings({ locationIconOnly: true, customizeIconOnly: false })
+    expect(reloaded.state.settings).toMatchObject({ customizeIconOnly: false, locationIconOnly: true, todoIconOnly: true, frogpondIconOnly: true })
+  })
+
+  it('fills legacy button preferences without rewriting storage and ignores invalid boolean values', async () => {
+    const { useWorkspace, WORKSPACE_STORAGE_KEY, parseWorkspace } = await import('../src/composables/useWorkspace')
+    const legacy = {
+      version: 1, lists: [{ id: 'retained', name: 'Work', tasks: [] }], activeListId: 'retained',
+      settings: { name: 'Alex', todoPosition: 'left' }, photoOffset: 0, photoDate: '2026-11-26',
+    }
+    storage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(legacy))
+    storage.setItem.mockClear()
+    const workspace = useWorkspace()
+    expect(workspace.state.settings).toMatchObject({ name: 'Alex', todoPosition: 'left', customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false })
+    expect(workspace.state.activeListId).toBe('retained')
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(parseWorkspace(JSON.stringify({ ...legacy, settings: { customizeIconOnly: true, locationIconOnly: true, todoIconOnly: true } }))!.settings)
+      .toMatchObject({ customizeIconOnly: true, locationIconOnly: true, todoIconOnly: true, frogpondIconOnly: false })
+    expect(parseWorkspace(JSON.stringify({ ...legacy, settings: { customizeIconOnly: 'true', locationIconOnly: 1, todoIconOnly: null, frogpondIconOnly: 'yes' } }))!.settings)
+      .toMatchObject({ customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false })
+    workspace.updateSettings({ customizeIconOnly: true, frogpondIconOnly: true })
+    workspace.updateSettings(JSON.parse('{"customizeIconOnly":"false","locationIconOnly":1,"todoIconOnly":null,"frogpondIconOnly":1}'))
+    expect(workspace.state.settings).toMatchObject({ customizeIconOnly: true, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: true })
+  })
+
   it('keeps lists and tasks independent and restores them after a reload', async () => {
     const { useWorkspace, WORKSPACE_STORAGE_KEY } = await import('../src/composables/useWorkspace')
     const workspace = useWorkspace()
@@ -100,10 +136,14 @@ describe('persistent workspace', () => {
     const workspace = useWorkspace()
     const incoming = JSON.parse(JSON.stringify(workspace.state))
     incoming.settings.name = 'Alex'
+    incoming.settings.locationIconOnly = true
+    incoming.settings.frogpondIconOnly = true
     incoming.lists[0].tasks.push({ id: 'remote-task', title: 'From another tab', completed: false, createdAt: new Date().toISOString() })
     storage.setItem.mockClear()
     for (const listener of listeners) listener({ key: WORKSPACE_STORAGE_KEY, newValue: JSON.stringify(incoming) })
     expect(workspace.state.settings.name).toBe('Alex')
+    expect(workspace.state.settings.locationIconOnly).toBe(true)
+    expect(workspace.state.settings.frogpondIconOnly).toBe(true)
     expect(workspace.state.lists[0]!.tasks[0]!.title).toBe('From another tab')
     expect(storage.setItem).not.toHaveBeenCalled()
   })

@@ -38,7 +38,7 @@ export function validateMetadata(metadata) {
     if (metadata.views.panel?.presentation !== undefined) assert(metadata.views.panel.presentation === 'drawer', 'Unsupported panel presentation')
     for (const [kind, sizes] of [['panel', ['regular', 'wide']], ['widget', ['compact', 'regular']]]) {
       const view = metadata.views[kind]
-      if (view) assert(oneOf(view.sizes, sizes) && oneOf(view.positions, ['left', 'right']), `Invalid ${kind} sizes or positions`)
+      if (view) assert(oneOf(view.sizes, sizes) && oneOf(view.positions, kind === 'panel' ? ['left', 'right'] : ['left', 'right', 'clock']), `Invalid ${kind} sizes or positions`)
     }
     if (metadata.views.settings !== undefined) assert(typeof metadata.views.settings === 'boolean', 'Invalid settings declaration')
     if (metadata.requires !== undefined) {

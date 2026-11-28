@@ -20,6 +20,17 @@ beforeEach(() => {
 afterEach(() => { runtime.dispose(); document.body.replaceChildren() })
 
 describe('local plugin lifecycle', () => {
+  it('normalizes an upgraded widget placement to under-clock while preserving its visibility and saved data', async () => {
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [{ ...plugin, views: { ...plugin.views, widget: { sizes: ['compact'], positions: ['clock'] } } }] })
+    writeRecord(`preferences.${plugin.id}`, { version: 1, enabled: true, widget: false, panelSide: 'left', widgetSide: 'left', panelSize: 'regular', widgetSize: 'compact', connectionIds: ['keep'] })
+    writeRecord(`plugin.${plugin.id}`, { entries: ['retained'] })
+    await runtime.initialize()
+    expect(runtime.preferences[plugin.id]).toMatchObject({ enabled: true, widget: false, widgetSide: 'clock', connectionIds: ['keep'] })
+    runtime.updatePreferences(plugin.id, { widget: true })
+    expect(readRecord(`preferences.${plugin.id}`)).toMatchObject({ enabled: true, widget: true, widgetSide: 'clock', connectionIds: ['keep'] })
+    expect(readRecord(`plugin.${plugin.id}`)).toEqual({ entries: ['retained'] })
+  })
+
   it('starts off, activates once for two views, disposes on disable, and retains plugin data', async () => {
     let context: PluginContext
     const viewDisposed = vi.fn()

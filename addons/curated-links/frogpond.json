@@ -8,6 +8,10 @@
   "styles": ["style.css"],
   "icon": "links",
   "views": {
+    "widget": {
+      "sizes": ["regular"],
+      "positions": ["clock"]
+    },
     "panel": {
       "sizes": ["regular", "wide"],
       "positions": ["right", "left"],

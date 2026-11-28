@@ -11,6 +11,10 @@ const defaultSettings: Settings = {
   showGreeting: true,
   showQuote: true,
   showTodos: true,
+  customizeIconOnly: false,
+  locationIconOnly: false,
+  todoIconOnly: false,
+  frogpondIconOnly: false,
   todoPosition: 'right',
   clockPosition: 'center',
   overlay: 0.24,
@@ -60,7 +64,7 @@ function readSettings(value: unknown, base = defaultSettings): Settings {
   if (value.clockFormat === '12' || value.clockFormat === '24') settings.clockFormat = value.clockFormat
   if (value.todoPosition === 'left' || value.todoPosition === 'right') settings.todoPosition = value.todoPosition
   if (value.clockPosition === 'center' || value.clockPosition === 'upper') settings.clockPosition = value.clockPosition
-  for (const key of ['showSeconds', 'showGreeting', 'showQuote', 'showTodos'] as const) {
+  for (const key of ['showSeconds', 'showGreeting', 'showQuote', 'showTodos', 'customizeIconOnly', 'locationIconOnly', 'todoIconOnly', 'frogpondIconOnly'] as const) {
     if (typeof value[key] === 'boolean') settings[key] = value[key]
   }
   if (typeof value.overlay === 'number' && Number.isFinite(value.overlay)) {

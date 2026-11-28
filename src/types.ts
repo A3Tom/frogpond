@@ -18,6 +18,10 @@ export interface Settings {
   showGreeting: boolean
   showQuote: boolean
   showTodos: boolean
+  customizeIconOnly: boolean
+  locationIconOnly: boolean
+  todoIconOnly: boolean
+  frogpondIconOnly: boolean
   todoPosition: 'left' | 'right'
   clockPosition: 'center' | 'upper'
   overlay: number

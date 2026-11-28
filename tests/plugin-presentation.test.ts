@@ -35,6 +35,55 @@ describe('plugin launchers and drawers', () => {
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { ...plugin.views.panel, presentation: 'arbitrary' } } }] })).toThrow('panel presentation')
   })
 
+  it('accepts widgets under the clock while retaining side-only panel positions', () => {
+    const views = { ...plugin.views, widget: { sizes: ['compact'], positions: ['clock', 'left'] } }
+    expect(parseCatalog({ version: 1, packages: [{ ...plugin, views }] }).packages).toHaveLength(1)
+    expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { sizes: ['regular'], positions: ['clock'] } } }] })).toThrow('view options')
+    expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { widget: { sizes: ['compact'], positions: ['center'] } } }] })).toThrow('view options')
+  })
+
+  it('moves a widget between the clock group and side column, preserves placement, and honours visibility', async () => {
+    const clockPlugin: InstalledPlugin = { ...plugin, views: { ...plugin.views, widget: { sizes: ['compact'], positions: ['clock', 'right'] } } }
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [clockPlugin] })
+    const disposeWidget = vi.fn()
+    const mountWidget = vi.fn((element: HTMLElement) => { element.textContent = 'Favourite shortcuts'; return disposeWidget })
+    modules.importPackage.mockResolvedValue({ createPlugin: () => ({
+      panel: (element: HTMLElement) => { element.textContent = 'All repositories'; return () => {} },
+      widget: mountWidget,
+    }) })
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Enable Repositories"]').trigger('click')
+    expect(app.find('.clock-widgets').exists()).toBe(false)
+    await app.get('[aria-label="Show Repositories widget"]').trigger('click')
+    await flushPromises()
+    expect(app.get('.clock-widget .clock-widgets').text()).toBe('Favourite shortcuts')
+    expect(app.find('.plugin-widgets').exists()).toBe(false)
+    expect(app.get('[aria-label="Repositories widget placement"] option[value="clock"]').text()).toBe('Under clock')
+    await app.get('[aria-label="Repositories widget placement"]').setValue('right')
+    await flushPromises()
+    expect(app.find('.clock-widgets').exists()).toBe(false)
+    expect(app.get('.widget-column--right').text()).toContain('Favourite shortcuts')
+    expect(disposeWidget).toHaveBeenCalledTimes(1)
+    await app.get('[aria-label="Repositories widget placement"]').setValue('clock')
+    await flushPromises()
+    const upper = app.findAll('button').find(button => button.text() === 'Upper')!
+    await upper.trigger('click')
+    expect(app.find('.clock-widget--upper .clock-widgets').exists()).toBe(true)
+    expect(readRecord(`preferences.${plugin.id}`)).toMatchObject({ widget: true, widgetSide: 'clock' })
+    app.unmount()
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    expect(app.get('.clock-widget--upper .clock-widgets').text()).toBe('Favourite shortcuts')
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Show Repositories widget"]').trigger('click')
+    await flushPromises()
+    expect(app.find('.clock-widgets').exists()).toBe(false)
+    expect(readRecord(`preferences.${plugin.id}`)).toMatchObject({ enabled: true, widget: false, widgetSide: 'clock' })
+    expect(mountWidget).toHaveBeenCalledTimes(4)
+  })
+
   it.each([
     ['Repositories', 'repository'],
     ['Links', 'links'],

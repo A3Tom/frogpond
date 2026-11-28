@@ -160,6 +160,113 @@ describe('new-tab interactions', () => {
     expect(app!.get('.photo-credit').text()).toContain('Grigory Mikhaylov')
   })
 
+  it.each([
+    ['customizeIconOnly', '.customize-button', '.settings-panel'],
+    ['locationIconOnly', '.location-button', '.photo-panel'],
+    ['todoIconOnly', '.todo-trigger', '.todo-panel'],
+  ])('saves %s independently and keeps the icon button labelled and operable', async (key, selector, panelSelector) => {
+    await openApp()
+    await app!.get('.customize-button').trigger('click')
+    expect(app!.get(`#${key}`).attributes('aria-checked')).toBe('false')
+    await app!.get(`#${key}`).trigger('click')
+    expect(app!.get(`#${key}`).attributes('aria-checked')).toBe('true')
+    const trigger = app!.get(selector)
+    expect(trigger.text()).toBe('')
+    expect(trigger.findAll('svg')).toHaveLength(1)
+    expect(trigger.attributes('title')).toBe(trigger.attributes('aria-label'))
+    expect(trigger.attributes('aria-label')).toBeTruthy()
+    for (const other of ['.customize-button', '.location-button', '.todo-trigger'].filter(item => item !== selector)) {
+      expect(app!.get(other).text()).not.toBe('')
+    }
+    expect(app!.get('.wordmark').text()).toBe('frogpond')
+
+    app!.unmount()
+    vi.resetModules()
+    await openApp()
+    expect(app!.get(selector).text()).toBe('')
+    await app!.get(selector).trigger('click')
+    expect(app!.find(panelSelector).exists()).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await app!.vm.$nextTick()
+    expect(app!.find(panelSelector).exists()).toBe(false)
+    expect(document.activeElement).toBe(app!.get(selector).element)
+
+    await app!.get('.customize-button').trigger('click')
+    await app!.get(`#${key}`).trigger('click')
+    expect(app!.get(selector).text()).not.toBe('')
+  })
+
+  it('switches all controls and the Frogpond name together, saves the choice, and restores all labels', async () => {
+    await openApp()
+    await openTodos()
+    await addTask('Keep this task')
+    await app!.get('.customize-button').trigger('click')
+    await app!.get('#customizeIconOnly').trigger('click')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('false')
+    await app!.get('#allIconsOnly').trigger('click')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('true')
+    for (const selector of ['.wordmark', '.customize-button', '.location-button', '.todo-trigger']) {
+      expect(app!.get(selector).text()).toBe('')
+      expect(app!.get(selector).findAll('svg')).toHaveLength(1)
+      expect(app!.get(selector).attributes('aria-label')).toBeTruthy()
+    }
+    expect(app!.get('.wordmark').attributes('title')).toBe('Frogpond')
+    expect(app!.get('.clock-time').text()).toBe('18:33')
+    expect(app!.get('.clock-greeting').text()).toBe('Good evening.')
+    expect(JSON.parse(localStorage.getItem('frogpond.workspace.v1')!).settings).toMatchObject({
+      frogpondIconOnly: true, customizeIconOnly: true, locationIconOnly: true, todoIconOnly: true,
+    })
+
+    app!.unmount()
+    vi.resetModules()
+    await openApp()
+    expect(app!.get('.wordmark').text()).toBe('')
+    expect(app!.get('.customize-button').text()).toBe('')
+    await app!.get('.customize-button').trigger('click')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('true')
+    await app!.get('#todoIconOnly').trigger('click')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('false')
+    await app!.get('#allIconsOnly').trigger('click')
+    expect(app!.get('.todo-trigger').text()).toBe('')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('true')
+    await app!.get('#allIconsOnly').trigger('click')
+    expect(app!.get('#allIconsOnly').attributes('aria-checked')).toBe('false')
+    expect(app!.get('.wordmark').text()).toBe('frogpond')
+    expect(app!.get('.customize-button').text()).toBe('Customize')
+    expect(app!.get('.location-name').text()).toBe('Tuscany, Italy')
+    expect(app!.get('.todo-trigger').text()).toBe('To-do1')
+    expect(JSON.parse(localStorage.getItem('frogpond.workspace.v1')!).settings).toMatchObject({
+      frogpondIconOnly: false, customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false,
+    })
+  })
+
+  it('keeps the remaining task count accessible when the To-do button shows only its icon', async () => {
+    await openApp()
+    await app!.get('.customize-button').trigger('click')
+    await app!.get('#todoIconOnly').trigger('click')
+    await openTodos()
+    await addTask('Read a chapter')
+    expect(app!.get('.todo-trigger').attributes('aria-label')).toBe('To-do, 1 task remaining')
+    expect(app!.get('.todo-trigger').attributes('title')).toBe('To-do, 1 task remaining')
+    expect(app!.get('.todo-trigger').text()).toBe('')
+    expect(app!.find('.todo-count').exists()).toBe(false)
+  })
+
+  it('follows the footer side when placing icons against the screen edge', async () => {
+    await openApp()
+    expect(app!.get('.customize-button').classes()).toContain('chrome-button--right')
+    expect(app!.get('.todo-trigger').classes()).toContain('chrome-button--right')
+    expect(app!.get('.location-button').classes()).not.toContain('chrome-button--right')
+    await app!.get('.customize-button').trigger('click')
+    const placement = app!.get('[aria-label="List placement"]')
+    await placement.findAll('button')[0]!.trigger('click')
+    expect(app!.get('.todo-trigger').classes()).not.toContain('chrome-button--right')
+    expect(app!.get('.location-button').classes()).toContain('chrome-button--right')
+    await placement.findAll('button')[1]!.trigger('click')
+    expect(app!.get('.todo-trigger').classes()).toContain('chrome-button--right')
+    expect(app!.get('.location-button').classes()).not.toContain('chrome-button--right')
+  })
+
   it('opens one panel at a time and restores focus when closed with Escape', async () => {
     await openApp()
     await openTodos()

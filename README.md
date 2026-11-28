@@ -34,6 +34,8 @@ The extension uses Manifest V3. It requests access to the GitHub API for the opt
 - A local-time clock supports 12-hour and 24-hour display, optional seconds, and a greeting.
 - Create, rename, and delete multiple to-do lists. Add, edit, complete, and remove tasks.
 - Settings control clock placement, to-do placement, background dimming, and optional interface elements.
+- In **Customize → Your layout**, **Customize icon only**, **Location icon only**, and **To-do icon only** hide each button's label independently. Labels are shown by default, and your choices are saved locally.
+- **All icons only** also hides the Frogpond wordmark text and switches all four choices together; switching it off restores every label.
 - Tasks and settings persist in `localStorage` and update between open tabs of the same origin.
 - Independently built local plugins can add panels and optional widgets. Shared data sources support multiple named connections.
 - Hide unwanted plugins from Customize, and export or import your configuration as one JSON manifest.
@@ -62,11 +64,11 @@ npm run examples:build
 npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
 ```
 
-Reload the unpacked extension, then use **Customize** to enable plugins, show their widgets, and configure connections. Packages start disabled. Pinned links provides a useful panel and optional compact widget; the demo packages show two plugins sharing a connection while also using a second connection to the same source.
+Reload the unpacked extension, then use **Customize** to enable plugins, show their widgets, and configure connections. Packages start disabled. Enabled plugin panels appear in the centered footer bar alongside Location and To-do; scroll the bar horizontally when space is limited. Pinned links provides a useful panel and optional compact widget; the demo packages show two plugins sharing a connection while also using a second connection to the same source.
 
 The separately built [repository activity add-on](addons/repository-activity/README.md) adds an icon opening a glass drawer of recent GitHub commits and local file activity. Its GitHub and local repository sources are independent connections. The local source uses a small on-demand Git helper; see the add-on's setup instructions for building, installing, registering the helper, and supplying a GitHub token.
 
-The separately built [curated links add-on](addons/curated-links/README.md) adds a Links drawer with quick links, optional custom names, and nested lists. Entries show a favicon followed by the custom name, visited page title, or URL. **Use browser page details** enables optional browser permissions; without them, or for unvisited pages, links use placeholder icons and URLs unless named.
+The separately built [curated links add-on](addons/curated-links/README.md) adds a Links drawer with quick links, optional custom names, and nested lists. Star links to favourite them, then enable **Show Links widget** in Customize to see manually reorderable quick links under the clock, with favicons above truncated names. Drawer entries show a favicon followed by the custom name, visited page title, or URL. **Use browser page details** enables optional browser permissions; without them, or for unvisited pages, links use placeholder icons and URLs unless named.
 
 Your private packages can live outside this repository. Installing or updating a compatible compiled package does not rebuild the core application. The installer keeps a gitignored local copy and restores it whenever you build Frogpond. Browser-saved data survives disabling or removing a package and reinstalling its compatible ID.
 

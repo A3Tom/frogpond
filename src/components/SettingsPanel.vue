@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Settings } from '../types'
 import PanelShell from './PanelShell.vue'
 import AppIcon from './AppIcon.vue'
-defineProps<{ settings: Settings }>()
+const props = defineProps<{ settings: Settings }>()
 const emit = defineEmits<{ close: []; update: [settings: Partial<Settings>] }>()
 function updateText(event: Event) { emit('update', { name: (event.target as HTMLInputElement).value }) }
 function updateOverlay(event: Event) { emit('update', { overlay: Number((event.target as HTMLInputElement).value) }) }
@@ -12,6 +13,17 @@ const toggles = [
   { key: 'showQuote', label: 'A daily thought' },
   { key: 'showTodos', label: 'To-do lists' },
 ] as const
+const iconOnlyToggles = [
+  { key: 'customizeIconOnly', label: 'Customize icon only' },
+  { key: 'locationIconOnly', label: 'Location icon only' },
+  { key: 'todoIconOnly', label: 'To-do icon only' },
+] as const
+const allIconsOnly = computed(() => props.settings.frogpondIconOnly
+  && iconOnlyToggles.every(toggle => props.settings[toggle.key]))
+function toggleAllIconsOnly() {
+  const iconOnly = !allIconsOnly.value
+  emit('update', { frogpondIconOnly: iconOnly, customizeIconOnly: iconOnly, locationIconOnly: iconOnly, todoIconOnly: iconOnly })
+}
 </script>
 
 <template>
@@ -33,6 +45,14 @@ const toggles = [
           <button :id="toggle.key" class="toggle" type="button" role="switch" :aria-label="toggle.label" :aria-checked="settings[toggle.key]" @click="emit('update', { [toggle.key]: !settings[toggle.key] })"><span /></button>
         </div>
         <div class="setting-row"><span>List placement</span><div class="segmented" aria-label="List placement"><button type="button" :aria-pressed="settings.todoPosition === 'left'" @click="emit('update', { todoPosition: 'left' })">Left</button><button type="button" :aria-pressed="settings.todoPosition === 'right'" @click="emit('update', { todoPosition: 'right' })">Right</button></div></div>
+        <div class="setting-row">
+          <label for="allIconsOnly">All icons only</label>
+          <button id="allIconsOnly" class="toggle" type="button" role="switch" aria-label="All icons only" :aria-checked="allIconsOnly" @click="toggleAllIconsOnly"><span /></button>
+        </div>
+        <div v-for="toggle in iconOnlyToggles" :key="toggle.key" class="setting-row">
+          <label :for="toggle.key">{{ toggle.label }}</label>
+          <button :id="toggle.key" class="toggle" type="button" role="switch" :aria-label="toggle.label" :aria-checked="settings[toggle.key]" @click="emit('update', { [toggle.key]: !settings[toggle.key] })"><span /></button>
+        </div>
       </div>
       <div class="settings-section">
         <label class="section-label" for="photo-shade"><AppIcon name="sun" :size="16" /> Background shade <span class="range-value">{{ Math.round(settings.overlay * 100) }}%</span></label>

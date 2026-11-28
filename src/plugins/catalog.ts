@@ -18,7 +18,7 @@ export function parseCatalog(value: unknown): Catalog {
       if (pkg.views.panel?.presentation !== undefined && pkg.views.panel.presentation !== 'drawer') throw new Error(`Plugin ${pkg.id} has an unsupported panel presentation.`)
       for (const kind of ['panel', 'widget'] as const) {
         const view = pkg.views[kind]
-        if (view && (!Array.isArray(view.positions) || !view.positions.length || view.positions.some(side => !['left', 'right'].includes(side)) || !Array.isArray(view.sizes) || !view.sizes.length || view.sizes.some(size => !(kind === 'panel' ? ['regular', 'wide'] : ['compact', 'regular']).includes(size)))) throw new Error(`Plugin ${pkg.id} has invalid view options.`)
+        if (view && (!Array.isArray(view.positions) || !view.positions.length || view.positions.some(side => !(kind === 'panel' ? ['left', 'right'] : ['left', 'right', 'clock']).includes(side)) || !Array.isArray(view.sizes) || !view.sizes.length || view.sizes.some(size => !(kind === 'panel' ? ['regular', 'wide'] : ['compact', 'regular']).includes(size)))) throw new Error(`Plugin ${pkg.id} has invalid view options.`)
       }
       if (pkg.requires && (!Array.isArray(pkg.requires) || pkg.requires.some(req => !req.sourceId || !req.capability))) throw new Error(`Plugin ${pkg.id} has invalid source requirements.`)
     } else if (pkg.kind === 'data-source') {

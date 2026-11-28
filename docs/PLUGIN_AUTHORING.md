@@ -71,6 +71,8 @@ IDs use lowercase letters, numbers, dots, underscores, and hyphens, beginning wi
 
 The authoritative API types are [src/plugins/sdk.ts](../src/plugins/sdk.ts). Type-only imports are erased during compilation. For a private project outside Frogpond, copy those version-1 types into your project and import them locally; there is no published SDK package in this MVP. Use plain JSON snapshots and callbacks across the boundary. Each plugin bundles its own Vue runtime and never receives host Vue refs or components.
 
+Panel positions are `left` and `right`. Widgets also support the optional API-v1 position `clock`: for example, `"widget": { "sizes": ["compact"], "positions": ["clock"] }`. This places the widget below the clock and greeting, following the clock's center or upper placement without moving or resizing the clock. Clock widgets have no host heading or glass card; keep content compact. The host constrains their height and allows scrolling; on short screens, lower page controls move down and the page can scroll while the clock keeps its original anchor. Widgets remain off until the user chooses **Show widget** in Customize. If several positions are declared, **Widget placement → Under clock** selects `clock`; the stored preference keeps the existing `widgetSide` key and accepts this additional value.
+
 ## Build your own plugin
 
 Copy `examples/pinned-links` and its small `examples/shared/mount.ts` helper as a starting point, or create a Vite library project with Vue. Change the ID, display name, supported views, and type import paths. Your project needs Vue, Vite, TypeScript, `vue-tsc`, and `@vitejs/plugin-vue`. Precompile `.vue` templates and bundle Vue rather than marking it external. A standalone Vite configuration can be:

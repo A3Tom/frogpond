@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Json, PluginContext, ViewContext } from '../../src/plugins/sdk'
-import { emptyCollection, listChoices, moveEntry, readCollection, removeLink, removeList, saveLink, saveList, type LinkCollection, type LinkItem, type LinkList } from './model'
+import { emptyCollection, listChoices, moveEntry, readCollection, removeLink, removeList, saveLink, saveList, setFavourite, type LinkCollection, type LinkItem, type LinkList } from './model'
 import { pageDetailsAccess, readPageDetails, requestPageDetailsAccess, type PageDetails, type PageDetailsAccess } from './browser'
 import LinkEntry from './LinkEntry.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
@@ -87,6 +87,10 @@ function commit(change: (current: LinkCollection) => LinkCollection, reportFailu
 const choices = computed(() => listChoices(collection.value, editor.value === 'list' ? editingId.value ?? undefined : undefined))
 const listPaths = computed(() => new Map(listChoices(collection.value).map(choice => [choice.id, choice.label])))
 const quickLinks = computed(() => collection.value.links.filter(link => link.listId === null))
+const favouriteIds = computed(() => new Set(collection.value.favouriteIds))
+function toggleFavourite(id: string) {
+  commit(current => setFavourite(current, id, !current.favouriteIds.includes(id)))
+}
 const inlineOrphan = computed(() => inlineListId.value != null && !collection.value.lists.some(list => list.id === inlineListId.value))
 const inlineLabel = computed(() => inlineKind.value === 'choose' ? `Add to ${inlineListName.value}`
   : inlineKind.value === 'list' && inlineListId.value === null ? 'New list at top level'
@@ -349,7 +353,7 @@ onBeforeUnmount(() => {
           </li>
           <li v-for="link in quickLinks" :key="link.id">
             <InlineEditRow v-if="editor === 'link' && editingId === link.id" :key="link.id" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" kind="link" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
-            <LinkEntry v-else :link="link" :details="details.get(link.url)" :managing="managing" :can-drag="canDrag" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === link.id }" @dragstart="startDrag($event, { kind: 'link', id: link.id })" @edit="editLink(link)" />
+            <LinkEntry v-else :link="link" :details="details.get(link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === link.id }" @dragstart="startDrag($event, { kind: 'link', id: link.id })" @edit="editLink(link)" @favourite="toggleFavourite(link.id)" />
           </li>
         </ul>
       </section>
@@ -363,7 +367,7 @@ onBeforeUnmount(() => {
             <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
           </div>
           <InlineCreateRow v-else-if="row.kind === 'editor'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-          <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" />
+          <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
         </li>
       </ul>
       <div class="cl-page-details">
@@ -418,7 +422,6 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-text-button { background: transparent; color: var(--muted); font-size: 12px; padding: 6px 2px; border: 0; flex-shrink: 0; }
 [data-plugin="curated.links"] .cl-text-button:hover:not(:disabled) { color: white; }
 [data-plugin="curated.links"] .cl-text-button:disabled { opacity: .6; cursor: default; }
-[data-plugin="curated.links"] [draggable="true"] { cursor: grab; }
 [data-plugin="curated.links"] .cl-drag-source { opacity: .45; }
 [data-plugin="curated.links"] .cl-edit-button { opacity: 0; pointer-events: none; }
 [data-plugin="curated.links"] .cl-edit-visible,

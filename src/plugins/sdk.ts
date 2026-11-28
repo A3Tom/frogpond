@@ -1,6 +1,7 @@
 /** Frogpond's version-1, plain-data boundary. Plugins bundle their own Vue runtime. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Side = 'left' | 'right'
+export type WidgetPosition = Side | 'clock'
 export type PanelSize = 'regular' | 'wide'
 export type WidgetSize = 'compact' | 'regular'
 export type ViewKind = 'panel' | 'widget' | 'settings'
@@ -26,7 +27,7 @@ export interface PluginMetadata extends PackageBase {
   icon?: 'repository' | 'links'
   views: {
     panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' }
-    widget?: { sizes: WidgetSize[]; positions: Side[] }
+    widget?: { sizes: WidgetSize[]; positions: WidgetPosition[] }
     settings?: boolean
   }
   requires?: { sourceId: string; capability: string }[]
@@ -48,7 +49,7 @@ export interface PluginPreferences {
   hidden?: boolean
   widget: boolean
   panelSide: Side
-  widgetSide: Side
+  widgetSide: WidgetPosition
   panelSize: PanelSize
   widgetSize: WidgetSize
   connectionIds: string[]

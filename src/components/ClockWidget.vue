@@ -11,5 +11,6 @@ defineProps<{ time: string; period: string; dateLabel: string; greeting: string;
       <span v-if="period" class="clock-period">{{ period }}</span>
     </div>
     <h1 v-if="settings.showGreeting" class="clock-greeting">{{ greeting }}<span v-if="settings.name">, {{ settings.name }}</span>.</h1>
+    <slot />
   </section>
 </template>

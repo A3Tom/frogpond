@@ -17,6 +17,7 @@ const workspace: Workspace = {
   settings: {
     name: 'Alex', clockFormat: '24', showSeconds: false, showGreeting: true,
     showQuote: true, showTodos: true, todoPosition: 'right', clockPosition: 'center', overlay: 0.24,
+    customizeIconOnly: false, locationIconOnly: false, todoIconOnly: false, frogpondIconOnly: false,
   },
   photoOffset: 0, photoDate: '2026-11-28',
 }

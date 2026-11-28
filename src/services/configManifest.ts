@@ -42,7 +42,7 @@ function compatiblePreferences(value: unknown): boolean {
     || !Array.isArray(value.connectionIds) || value.connectionIds.some(id => typeof id !== 'string')) return false
   return (value.hidden === undefined || typeof value.hidden === 'boolean')
     && (value.panelSide === undefined || value.panelSide === 'left' || value.panelSide === 'right')
-    && (value.widgetSide === undefined || value.widgetSide === 'left' || value.widgetSide === 'right')
+    && (value.widgetSide === undefined || value.widgetSide === 'left' || value.widgetSide === 'right' || value.widgetSide === 'clock')
     && (value.panelSize === undefined || value.panelSize === 'regular' || value.panelSize === 'wide')
     && (value.widgetSize === undefined || value.widgetSize === 'compact' || value.widgetSize === 'regular')
 }
@@ -80,6 +80,7 @@ function validateWorkspace(value: unknown): asserts value is Workspace {
     || (settings.todoPosition !== 'left' && settings.todoPosition !== 'right')
     || (settings.clockPosition !== 'center' && settings.clockPosition !== 'upper')
     || ['showSeconds', 'showGreeting', 'showQuote', 'showTodos'].some(key => typeof settings[key] !== 'boolean')
+    || ['customizeIconOnly', 'locationIconOnly', 'todoIconOnly', 'frogpondIconOnly'].some(key => own(settings, key) && typeof settings[key] !== 'boolean')
     || typeof settings.overlay !== 'number' || !Number.isFinite(settings.overlay) || settings.overlay < 0 || settings.overlay > 0.85) {
     throw new Error('The configuration contains invalid workspace settings.')
   }

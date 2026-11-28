@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ConnectionBroker } from '../plugins/connections'
-import type { InstalledPlugin, InstalledSource, PluginPreferences, SafeConnection } from '../plugins/sdk'
+import type { InstalledPlugin, InstalledSource, PluginPreferences, SafeConnection, WidgetPosition } from '../plugins/sdk'
 
 const props = defineProps<{
   plugins: InstalledPlugin[]
@@ -91,7 +91,7 @@ function unavailableIds(plugin: InstalledPlugin) {
         <template v-if="plugin.views.widget && preferences(plugin).widget">
           <label v-if="plugin.views.widget.positions.length > 1" class="setting-row">
             <span>Widget placement</span>
-            <select class="manager-select" :aria-label="`${plugin.name} widget placement`" :value="preferences(plugin).widgetSide" @change="emit('update', plugin.id, { widgetSide: ($event.target as HTMLSelectElement).value as 'left' | 'right' })"><option v-for="side in plugin.views.widget.positions" :key="side" :value="side">{{ side }}</option></select>
+            <select class="manager-select" :aria-label="`${plugin.name} widget placement`" :value="preferences(plugin).widgetSide" @change="emit('update', plugin.id, { widgetSide: ($event.target as HTMLSelectElement).value as WidgetPosition })"><option v-for="side in plugin.views.widget.positions" :key="side" :value="side">{{ side === 'clock' ? 'Under clock' : side }}</option></select>
           </label>
           <label v-if="plugin.views.widget.sizes.length > 1" class="setting-row">
             <span>Widget size</span>
