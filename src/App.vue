@@ -10,11 +10,13 @@ import PanelShell from './components/PanelShell.vue'
 import PluginView from './components/PluginView.vue'
 import PluginManager from './components/PluginManager.vue'
 import ConnectionManager from './components/ConnectionManager.vue'
+import ConfigManager from './components/ConfigManager.vue'
 import { createPluginRuntime } from './plugins/runtime'
 import type { Side } from './plugins/sdk'
 import { useWorkspace } from './composables/useWorkspace'
 import { useClock } from './composables/useClock'
 import { getDailyPhoto, type BackgroundPhoto } from './services/photos'
+import { applyConfigManifest, type ConfigManifest } from './services/configManifest'
 
 const { state, storageError, updateSettings, resetPhotoOffset, nextPhoto } = useWorkspace()
 const { now, time, period, dateLabel, greeting, dateKey } = useClock(() => state.settings)
@@ -68,6 +70,10 @@ function handlePointer(event: PointerEvent) {
 }
 function handleKey(event: KeyboardEvent) { if (event.key === 'Escape' && panel.value) closePanel() }
 function todaysPhoto() { state.photoOffset = 0; state.photoDate = dateKey.value }
+async function importConfiguration(manifest: ConfigManifest, signal: AbortSignal) {
+  await applyConfigManifest(manifest, signal)
+  window.location.reload()
+}
 plugins.setPanelHandler(id => { if (panel.value !== `plugin:${id}`) void togglePanel(`plugin:${id}`) })
 onMounted(() => {
   document.addEventListener('pointerdown', handlePointer); document.addEventListener('keydown', handleKey)
@@ -105,6 +111,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
       <p v-if="pluginError" class="fp-error" role="status">{{ pluginError }}</p>
       <PluginManager :plugins="installedPlugins" :sources="sources" :preferences="preferences" :issues="issues" :broker="broker" @update="plugins.updatePreferences" @configure="togglePanel(`configure:${$event}`)" />
       <ConnectionManager :sources="sources" :broker="broker" />
+      <ConfigManager :workspace="state" :installed-package-ids="plugins.packages.value.map(pkg => pkg.id)" :apply-manifest="importConfiguration" />
     </SettingsPanel></Transition>
     <Transition name="panel">
       <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`, { 'plugin-panel--drawer': panelPlugin.views.panel?.presentation === 'drawer' && !panel?.startsWith('configure:') }]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" @close="closePanel">

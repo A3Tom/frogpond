@@ -41,6 +41,10 @@ The installer stores durable copies in the gitignored `.frogpond-addons/packages
 
 Removing or disabling a plugin retains its browser-saved preferences and plugin data, so reinstalling the same compatible ID restores them. Uninstalling Frogpond or clearing its browser data removes that data. Package files and browser data are separate: back up private sources and durable packages yourself.
 
+**Hide plugin** in Customize also disables a plugin and moves it into the collapsed **Hidden plugins** list. **Restore** brings its controls back while leaving it disabled. Host preferences retain an optional API-v1 `hidden` flag (absent means visible); plugins continue to use the same lifecycle and storage APIs. Hiding retains plugin data and connection selections.
+
+**Customize → Configuration** exports and imports a single versioned JSON manifest for the workspace, plugin preferences/data, and connection setup, including data for unavailable packages. Credentials and query caches are excluded. Import replaces the current compatible configuration, preserves connection IDs/bindings, and leaves connections disconnected until setup/reconnect. Plugin payloads remain opaque JSON; plugins must still validate their own schemas when restored. Package code, browser permissions, and native helper registration are not imported. See [configuration backup instructions](../README.md#export-and-import-configuration).
+
 The development server uses the empty public catalog. Use the built unpacked extension, or `npm run preview` after building and installing packages, to exercise installed packages.
 
 ## Package format

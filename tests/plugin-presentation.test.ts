@@ -8,6 +8,7 @@ vi.mock('../src/plugins/catalog', async importOriginal => ({
 }))
 import { parseCatalog } from '../src/plugins/catalog'
 import App from '../src/App.vue'
+import { readRecord, writeRecord } from '../src/plugins/records'
 
 const plugin: InstalledPlugin = {
   id: 'test.repositories', name: 'Repositories', kind: 'plugin', apiVersion: 1,
@@ -63,5 +64,52 @@ describe('plugin launchers and drawers', () => {
     await app.vm.$nextTick()
     expect(app.find('.plugin-panel').exists()).toBe(false)
     expect(document.activeElement).toBe(trigger.element)
+  })
+
+  it('hides plugins from Customize and the launcher, persists visibility, and restores them disabled', async () => {
+    const data = { version: 3, favourites: ['keep me'] }
+    writeRecord(`plugin.${plugin.id}`, data)
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Enable Repositories"]').trigger('click')
+    expect(app.find('.plugin-launcher').exists()).toBe(true)
+    await app.get('[aria-label="Hide Repositories"]').trigger('click')
+    expect(app.find('[aria-label="Enable Repositories"]').exists()).toBe(false)
+    expect(app.find('.plugin-launcher').exists()).toBe(false)
+    expect(app.get('.hidden-plugins summary').text()).toBe('Hidden plugins (1)')
+    expect(app.get('.hidden-plugins').attributes('open')).toBeUndefined()
+    expect(document.activeElement).toBe(app.get('.hidden-plugins summary').element)
+    expect(readRecord(`preferences.${plugin.id}`)).toMatchObject({ hidden: true, enabled: false })
+    expect(readRecord(`plugin.${plugin.id}`)).toEqual(data)
+
+    app.unmount()
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    expect(app.find('[aria-label="Enable Repositories"]').exists()).toBe(false)
+    await app.get('.hidden-plugins summary').trigger('click')
+    await app.get('[aria-label="Restore Repositories"]').trigger('click')
+    const enabled = app.get('[aria-label="Enable Repositories"]')
+    expect(enabled.attributes('aria-checked')).toBe('false')
+    expect(document.activeElement).toBe(enabled.element)
+    expect(app.find('.hidden-plugins').exists()).toBe(false)
+    expect(readRecord(`plugin.${plugin.id}`)).toEqual(data)
+    await enabled.trigger('click')
+    expect(app.find('.plugin-launcher').exists()).toBe(true)
+  })
+
+  it('allows a hidden unavailable plugin to be restored without dropping its saved preferences', async () => {
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [] })
+    const saved = { version: 1, hidden: true, enabled: false, widget: true, panelSide: 'left', widgetSide: 'left', panelSize: 'regular', widgetSize: 'compact', connectionIds: ['retained'] }
+    writeRecord('preferences.demo.uninstalled', saved)
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    expect(app.find('.missing-plugin').exists()).toBe(false)
+    expect(app.get('.hidden-plugins').text()).toContain('Package unavailable')
+    await app.get('[aria-label="Restore demo.uninstalled"]').trigger('click')
+    expect(app.get('.missing-plugin').text()).toContain('demo.uninstalled')
+    expect(readRecord('preferences.demo.uninstalled')).toEqual({ ...saved, hidden: false })
   })
 })

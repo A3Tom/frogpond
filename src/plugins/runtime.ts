@@ -19,7 +19,7 @@ export function createPluginRuntime() {
   let initializing: Promise<void> | undefined
 
   function defaults(plugin?: InstalledPlugin): PluginPreferences {
-    return { version: 1, enabled: false, widget: false,
+    return { version: 1, enabled: false, hidden: false, widget: false,
       panelSide: plugin?.views.panel?.positions[0] ?? 'right', widgetSide: plugin?.views.widget?.positions[0] ?? 'left',
       panelSize: plugin?.views.panel?.sizes[0] ?? 'regular', widgetSize: plugin?.views.widget?.sizes[0] ?? 'compact', connectionIds: [] }
   }
@@ -27,8 +27,9 @@ export function createPluginRuntime() {
     const saved = readRecord<PluginPreferences>(`preferences.${id}`)
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!saved) return defaults(plugin)
-    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
+    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
     const pref = { ...defaults(plugin), ...saved }
+    if (pref.hidden) pref.enabled = false
     // Compatible package updates may narrow their supported sizes or placement.
     if (plugin?.views.panel) {
       if (!plugin.views.panel.positions.includes(pref.panelSide)) pref.panelSide = plugin.views.panel.positions[0]!
@@ -57,7 +58,9 @@ export function createPluginRuntime() {
     try {
       // Read before every edit so different fields saved in another tab are retained.
       const saved = readPreferences(id)
-      writeRecord(`preferences.${id}`, { ...saved, ...patch, version: 1 })
+      const next = { ...saved, ...patch, version: 1 }
+      if (next.hidden) next.enabled = false
+      writeRecord(`preferences.${id}`, next)
       if ('enabled' in patch) delete issues[id]
     } catch (cause) { issues[id] = message(cause) }
   }
@@ -166,7 +169,7 @@ export function createPluginRuntime() {
   }
   async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void): Promise<Dispose> {
     const plugin = plugins.value.find(pkg => pkg.id === id)
-    if (!plugin || !preferences[id]?.enabled) throw new Error('This plugin is unavailable or disabled.')
+    if (!plugin || !preferences[id]?.enabled || preferences[id]?.hidden) throw new Error('This plugin is unavailable or disabled.')
     const active = activate(plugin)
     const instance = await active.pending
     const combined = AbortSignal.any([active.controller.signal, signal])

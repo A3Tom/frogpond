@@ -44,6 +44,8 @@ export interface Catalog { version: 1; packages: InstalledPackage[] }
 export interface PluginPreferences {
   version: 1
   enabled: boolean
+  /** Hidden plugins stay disabled and can be restored from Customize. */
+  hidden?: boolean
   widget: boolean
   panelSide: Side
   widgetSide: Side

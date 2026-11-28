@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ConnectionBroker } from '../plugins/connections'
 import type { InstalledPlugin, InstalledSource, PluginPreferences, SafeConnection } from '../plugins/sdk'
 
@@ -23,7 +23,23 @@ function refreshConnections() {
 }
 onMounted(() => { refreshConnections(); unsubscribe = props.broker.subscribe(refreshConnections) })
 onBeforeUnmount(() => unsubscribe?.())
-const missing = computed(() => Object.keys(props.preferences).filter(id => !props.plugins.some(plugin => plugin.id === id)))
+const manager = ref<HTMLElement>()
+const hiddenSummary = ref<HTMLElement>()
+const visiblePlugins = computed(() => props.plugins.filter(plugin => !props.preferences[plugin.id]?.hidden))
+const missing = computed(() => Object.keys(props.preferences).filter(id => !props.preferences[id]?.hidden && !props.plugins.some(plugin => plugin.id === id)))
+const hiddenIds = computed(() => [...new Set([...props.plugins.map(plugin => plugin.id), ...Object.keys(props.preferences)])].filter(id => props.preferences[id]?.hidden))
+function pluginName(id: string) { return props.plugins.find(plugin => plugin.id === id)?.name ?? id }
+async function hide(id: string) {
+  emit('update', id, { hidden: true, enabled: false })
+  await nextTick()
+  if (props.preferences[id]?.hidden) hiddenSummary.value?.focus()
+}
+async function restore(id: string) {
+  emit('update', id, { hidden: false, enabled: false })
+  await nextTick()
+  const card = [...(manager.value?.querySelectorAll<HTMLElement>('[data-plugin-id]') ?? [])].find(element => element.dataset.pluginId === id)
+  card?.querySelector<HTMLElement>('button')?.focus()
+}
 function preferences(plugin: InstalledPlugin): PluginPreferences {
   return props.preferences[plugin.id] ?? {
     version: 1, enabled: false, widget: false, panelSide: 'right', widgetSide: 'right',
@@ -48,10 +64,10 @@ function unavailableIds(plugin: InstalledPlugin) {
 </script>
 
 <template>
-  <section class="settings-section plugin-manager" aria-labelledby="plugins-heading">
+  <section ref="manager" class="settings-section plugin-manager" aria-labelledby="plugins-heading">
     <h3 id="plugins-heading" class="section-label">Plugins</h3>
     <p v-if="!plugins.length && !missing.length" class="manager-note">No plugins installed yet. Install a local package, reload Frogpond, then enable it here.</p>
-    <article v-for="plugin in plugins" :key="plugin.id" class="plugin-card">
+    <article v-for="plugin in visiblePlugins" :key="plugin.id" class="plugin-card" :data-plugin-id="plugin.id">
       <div class="setting-row plugin-heading">
         <div><h4>{{ plugin.name }}</h4><span class="manager-note">{{ plugin.version }}</span></div>
         <button class="toggle" type="button" role="switch" :aria-label="`Enable ${plugin.name}`" :aria-checked="preferences(plugin).enabled" @click="emit('update', plugin.id, { enabled: !preferences(plugin).enabled })"><span /></button>
@@ -98,12 +114,22 @@ function unavailableIds(plugin: InstalledPlugin) {
         </fieldset>
         <button v-if="plugin.views.settings" class="text-button configure-plugin" type="button" :aria-label="`Configure ${plugin.name}`" @click="emit('configure', plugin.id)">Configure</button>
       </template>
+      <button class="text-button hide-plugin" type="button" :aria-label="`Hide ${plugin.name}`" @click="hide(plugin.id)">Hide plugin</button>
     </article>
-    <article v-for="id in missing" :key="id" class="plugin-card missing-plugin">
+    <article v-for="id in missing" :key="id" class="plugin-card missing-plugin" :data-plugin-id="id">
       <h4>{{ id }}</h4>
       <p class="manager-note">Package unavailable. Saved settings and data are retained for reinstall.</p>
       <p v-if="issues[id]" class="manager-error" role="status">{{ issues[id] }}</p>
+      <button class="text-button hide-plugin" type="button" :aria-label="`Hide ${id}`" @click="hide(id)">Hide plugin</button>
     </article>
+    <details v-if="hiddenIds.length" class="hidden-plugins">
+      <summary ref="hiddenSummary">Hidden plugins ({{ hiddenIds.length }})</summary>
+      <p class="manager-note">Hidden plugins are disabled. Their settings and data are kept.</p>
+      <div v-for="id in hiddenIds" :key="id" class="setting-row hidden-plugin">
+        <div><h4>{{ pluginName(id) }}</h4><span v-if="!plugins.some(plugin => plugin.id === id)" class="manager-note">Package unavailable</span></div>
+        <button class="text-button" type="button" :aria-label="`Restore ${pluginName(id)}`" @click="restore(id)">Restore</button>
+      </div>
+    </details>
   </section>
 </template>
 
@@ -122,5 +148,11 @@ h4 { margin: 0 0 3px; font-size: 14px; font-weight: 500; overflow-wrap: anywhere
 .connection-choice input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
 .connection-choice small { display: block; color: var(--muted); font-size: 11px; }
 .configure-plugin { margin-top: 8px; }
+.hide-plugin { display: block; margin-top: 10px; }
+.hidden-plugins { border-top: 1px solid var(--line); margin-top: 13px; padding-top: 13px; }
+.hidden-plugins summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.hidden-plugin { gap: 12px; }
+.hidden-plugin > div { min-width: 0; }
+.hidden-plugin > button { flex-shrink: 0; }
 .missing-plugin { opacity: .8; }
 </style>

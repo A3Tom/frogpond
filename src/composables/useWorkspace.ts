@@ -69,7 +69,7 @@ function readSettings(value: unknown, base = defaultSettings): Settings {
   return settings
 }
 
-function parseWorkspace(raw: string): Workspace | null {
+export function parseWorkspace(raw: string): Workspace | null {
   try {
     const value: unknown = JSON.parse(raw)
     if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.lists)

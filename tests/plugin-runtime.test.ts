@@ -4,6 +4,7 @@ import type { Dispose, InstalledPlugin, PluginContext } from '../src/plugins/sdk
 const modules = vi.hoisted(() => ({ loadCatalog: vi.fn(), importPackage: vi.fn() }))
 vi.mock('../src/plugins/catalog', () => ({ ...modules, loadSource: vi.fn(), packageUrl: () => 'http://localhost/plugin.css' }))
 import { createPluginRuntime } from '../src/plugins/runtime'
+import { PREFIX, readRecord, writeRecord } from '../src/plugins/records'
 
 const plugin: InstalledPlugin = {
   id: 'test.links', name: 'Test links', apiVersion: 1, version: '1', kind: 'plugin', entry: 'index.js', path: 'addons/test.links/', revision: 'abc',
@@ -72,5 +73,65 @@ describe('local plugin lifecycle', () => {
     dispose()
     expect(viewDisposed).toHaveBeenCalledTimes(1)
     expect(element.textContent).toBe('')
+  })
+
+  it('hides an active plugin, disposes every view, and retains its data and choices for restore', async () => {
+    let context: PluginContext
+    const viewDisposed = vi.fn()
+    const activationDisposed = vi.fn()
+    modules.importPackage.mockResolvedValue({ createPlugin: (value: PluginContext) => {
+      context = value
+      const mount = (element: HTMLElement) => { element.textContent = 'Saved links'; return viewDisposed }
+      return { panel: mount, widget: mount, dispose: activationDisposed }
+    } })
+    await runtime.initialize()
+    runtime.updatePreferences(plugin.id, { enabled: true, widget: true, connectionIds: ['keep-this-connection'] })
+    const panel = document.createElement('div'); const widget = document.createElement('div')
+    await runtime.mount(plugin.id, 'panel', panel, new AbortController().signal)
+    await runtime.mount(plugin.id, 'widget', widget, new AbortController().signal)
+    context!.storage.write({ version: 4, links: ['https://example.com'] })
+
+    runtime.updatePreferences(plugin.id, { hidden: true })
+    await Promise.resolve()
+    expect(runtime.preferences[plugin.id]).toMatchObject({ hidden: true, enabled: false, widget: true, connectionIds: ['keep-this-connection'] })
+    expect(viewDisposed).toHaveBeenCalledTimes(2)
+    expect(activationDisposed).toHaveBeenCalledTimes(1)
+    expect(context!.signal.aborted).toBe(true)
+    expect(panel.textContent).toBe('')
+    expect(widget.textContent).toBe('')
+    expect(readRecord(`plugin.${plugin.id}`)).toEqual({ version: 4, links: ['https://example.com'] })
+    await expect(runtime.mount(plugin.id, 'panel', panel, new AbortController().signal)).rejects.toThrow('disabled')
+
+    runtime.dispose()
+    runtime = createPluginRuntime()
+    await runtime.initialize()
+    expect(runtime.preferences[plugin.id]).toMatchObject({ hidden: true, enabled: false })
+    runtime.updatePreferences(plugin.id, { enabled: true })
+    expect(runtime.preferences[plugin.id]?.enabled).toBe(false)
+    runtime.updatePreferences(plugin.id, { hidden: false })
+    expect(runtime.preferences[plugin.id]).toMatchObject({ hidden: false, enabled: false, widget: true, connectionIds: ['keep-this-connection'] })
+    runtime.updatePreferences(plugin.id, { enabled: true })
+    await runtime.mount(plugin.id, 'panel', panel, new AbortController().signal)
+    expect(context!.storage.read(null)).toEqual({ version: 4, links: ['https://example.com'] })
+  })
+
+  it('accepts older preferences, keeps hidden plugins disabled after cross-tab edits, and retains invalid hidden values', async () => {
+    const older = { version: 1, enabled: true, widget: false, panelSide: 'left', widgetSide: 'left', panelSize: 'regular', widgetSize: 'compact', connectionIds: [] }
+    writeRecord(`preferences.${plugin.id}`, older)
+    await runtime.initialize()
+    expect(runtime.preferences[plugin.id]).toMatchObject({ hidden: false, enabled: true })
+    const key = PREFIX + `preferences.${plugin.id}`
+    const updateFromTab = (value: unknown) => {
+      const raw = JSON.stringify({ version: 1, value })
+      localStorage.setItem(key, raw)
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: raw }))
+      return raw
+    }
+    updateFromTab({ ...older, hidden: true })
+    expect(runtime.preferences[plugin.id]).toMatchObject({ hidden: true, enabled: false })
+    const invalid = updateFromTab({ ...older, hidden: 'yes' })
+    expect(runtime.issues[plugin.id]).toContain('retained')
+    runtime.updatePreferences(plugin.id, { hidden: false })
+    expect(localStorage.getItem(key)).toBe(invalid)
   })
 })

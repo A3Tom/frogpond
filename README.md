@@ -36,6 +36,7 @@ The extension uses Manifest V3. It requests access to the GitHub API for the opt
 - Settings control clock placement, to-do placement, background dimming, and optional interface elements.
 - Tasks and settings persist in `localStorage` and update between open tabs of the same origin.
 - Independently built local plugins can add panels and optional widgets. Shared data sources support multiple named connections.
+- Hide unwanted plugins from Customize, and export or import your configuration as one JSON manifest.
 
 The initial photo provider cycles through eight curated, bundled photographs, repeating every eight days. It does not fetch a new photograph from a live service every day. Bundling keeps the baseline usable offline and requires no API key. Photo provenance is recorded in [background credits](public/backgrounds/CREDITS.md).
 
@@ -69,9 +70,21 @@ The separately built [curated links add-on](addons/curated-links/README.md) adds
 
 Your private packages can live outside this repository. Installing or updating a compatible compiled package does not rebuild the core application. The installer keeps a gitignored local copy and restores it whenever you build Frogpond. Browser-saved data survives disabling or removing a package and reinstalling its compatible ID.
 
+In **Customize → Plugins**, use the enable switch to turn a plugin on or off. **Hide plugin** also disables it and moves it into the collapsed **Hidden plugins** list, keeping demo plugins out of the main list. Expand that list and choose **Restore** to make a plugin available again; it stays disabled until you enable it. Hiding retains its data, layout, widget choice, and selected connections.
+
 See the [plugin and data-source authoring guide](docs/PLUGIN_AUTHORING.md) for the SDK, package format, installation commands, and examples. These are trusted local packages; credential separation in the SDK is not a security sandbox.
 
 To have an AI coding agent build a plugin, give it the [plugin agent guide](docs/PLUGIN_AGENT_GUIDE.md) and [SDK types](src/plugins/sdk.ts). The guide includes a task prompt, a standalone Vue/Vite starter, data-source integration rules, and a minimal verification checklist.
+
+## Export and import configuration
+
+Open **Customize → Configuration → Export manifest** to download a JSON file containing app settings, to-do lists and tasks, the background choice, plugin preferences (including hidden plugins), plugin data, and named connection setup. Saved data for unavailable packages is included. Connection tokens/passwords and query caches are excluded.
+
+Choose **Import manifest**, select a previously exported file, and review its summary. **Replace current configuration** replaces the current configuration and reloads the tab. Export first if you want to keep the current setup. Invalid files leave it unchanged. Restored connections keep their IDs and plugin selections but start disconnected; edit their setup to supply credentials and reconnect.
+
+The manifest uses `format: "frogpond-config"` and `version: 1`. Its `workspace` holds app settings and tasks; `addons` holds versioned plugin preferences, plugin data, and connection records under their stable IDs. Compatible unknown plugin payloads are preserved without interpretation. Unsupported manifest versions are rejected, and unsupported local records are retained or block a conflicting replacement.
+
+Package files, browser permission grants, and native helper registration are separate from browser configuration. Install the same compatible packages on the destination browser, reload the extension, then import the manifest. Keep private package sources and the durable package store backed up separately.
 
 ## Extend the project
 
@@ -94,4 +107,4 @@ For new optional panels, widgets, or integrations, start with an independent pac
 
 To expand photography, add verified photos and attribution to the catalog. A future live provider can replace the selection service with a fetched daily photo plus a bundled fallback. Keep provider credentials out of shipped browser code; services requiring a secret need a server-side proxy.
 
-Other possible next steps include import/export, keyboard shortcuts, recurring tasks, and additional widgets. Keep each feature isolated so the new tab stays fast and quiet.
+Other possible next steps include keyboard shortcuts, recurring tasks, and additional widgets. Keep each feature isolated so the new tab stays fast and quiet.

@@ -7,6 +7,8 @@ export function subscribeRecords(listener: (key: string | null) => void): Dispos
   return () => listeners.delete(listener)
 }
 function notify(key: string | null) { for (const listener of listeners) listener(key) }
+/** Re-read records after a complete configuration import, including in this tab. */
+export function notifyRecordsChanged() { notify(null) }
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
     if (event.key === null || event.key.startsWith(PREFIX)) notify(event.key)

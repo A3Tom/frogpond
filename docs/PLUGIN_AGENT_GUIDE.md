@@ -313,7 +313,9 @@ Use the SDK for persistence and connections; do not read or write Frogpond's int
 
 Plugin storage is one shared record, not a key/value store or an atomic transaction API. When editing one field of a larger record, read the latest compatible payload and retain its other fields before saving. Simultaneous writes use the last completed save. A subscription can update a view while a user is editing; choose an explicit save/draft policy if losing an unsaved draft would be harmful.
 
-The host versions its storage envelope; your payload still needs its own version and validation. Migrate known older schemas deliberately. For malformed or unknown future schemas, retain the record and show an explanation; never silently reset it. Disabling/removing a package retains data. Reinstalling its compatible ID restores access. Browser data is separate from package files and local to the profile.
+The host versions its storage envelope; your payload still needs its own version and validation. Migrate known older schemas deliberately. For malformed or unknown future schemas, retain the record and show an explanation; never silently reset it. Disabling/hiding/removing a package retains data. Hidden plugins stay disabled until restored and enabled in Customize. Reinstalling a compatible ID restores access. Browser data is separate from package files and local to the profile.
+
+The host's **Customize → Configuration** manifest backs up workspace settings/tasks, plugin preferences and payloads, and connection setup, including unavailable packages. It excludes credentials and cached results. Import keeps connection IDs and bindings but leaves connections disconnected; users supply credentials through connection setup. Keep payloads portable JSON with stable identifiers, and validate restored payloads as usual. Package code, browser permissions, and native helper registration need separate installation.
 
 ## Consume a shared data source
 
