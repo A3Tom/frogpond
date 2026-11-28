@@ -88,11 +88,6 @@ const rows = computed(() => allRows.value.filter(row => !favouriteKeys.value.has
       left.repository.fullName.localeCompare(right.repository.fullName) || left.key.localeCompare(right.key)))
 const hasVisibleLoading = computed(() => visibleConnections.value.some(connection => states.value[connection.id]?.loading))
 const hasVisibleData = computed(() => visibleConnections.value.some(connection => states.value[connection.id]?.activity))
-const visibleNotices = computed(() => visibleConnections.value.flatMap(connection => {
-  const state = states.value[connection.id]
-  return (state?.activity?.notices ?? []).map((message, index) => ({ key: `${connection.id}:${index}`, connection: connection.name, message }))
-}))
-
 function applyPreferences(next: RepositoryPreferences) {
   const active = content.value?.ownerDocument.activeElement
   const focusTarget = next.collapsed?.favourites && active && favouritesBody.value?.contains(active) ? favouritesToggle.value
@@ -287,7 +282,7 @@ void load()
       </div>
       <button class="fp-button ra-refresh" type="button" :disabled="loading || !connected.length" @click="load(true)">
         <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M16.4 8A6.5 6.5 0 1 0 16 13M16.4 3.5V8h-4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-        {{ loading ? 'Refreshing…' : 'Refresh' }}
+        {{ loading ? 'Refreshing…' : '' }}
       </button>
     </div>
 
@@ -317,7 +312,6 @@ void load()
       <section class="ra-section" aria-label="Favourites">
         <div class="ra-section-heading">
           <h3><button ref="favouritesToggle" class="ra-section-toggle" type="button" :aria-expanded="!preferences.collapsed?.favourites" :aria-controls="`ra-favourites-${sectionId}`" :disabled="preferencesBlocked" @click="toggleSection('favourites')"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>Favourites</button></h3>
-          <button v-if="!preferences.collapsed?.favourites && (favouriteRows.length > 1 || arranging)" class="ra-arrange" type="button" :aria-pressed="arranging" :disabled="preferencesBlocked" @click="arranging = !arranging; endDrag()">{{ arranging ? 'Done' : 'Arrange' }}</button>
         </div>
         <div :id="`ra-favourites-${sectionId}`" ref="favouritesBody" v-show="!preferences.collapsed?.favourites" class="ra-section-body">
           <p v-if="arranging && favouriteRows.length > 1" class="ra-section-note fp-muted">Drag to reorder, or use the move buttons.</p>
@@ -349,13 +343,6 @@ void load()
           <p v-else-if="!visibleConnections.length" class="ra-section-note fp-muted">Create and select a {{ filter === 'local' ? 'Local repositories' : 'GitHub' }} connection in Customize.</p>
         </div>
       </section>
-
-      <details v-if="visibleNotices.length || allRows.length" class="ra-notices">
-        <summary>About this activity</summary>
-        <p v-if="allRows.some(row => row.kind === 'github')">GitHub activity shows your authored commits on repositories’ default branches.</p>
-        <p v-if="allRows.some(row => row.kind === 'local')">Local activity includes unpushed and uncommitted work. Pulls and branch changes can also update file times.</p>
-        <ul v-if="visibleNotices.length"><li v-for="notice in visibleNotices" :key="notice.key"><span>{{ notice.connection }}:</span> {{ notice.message }}</li></ul>
-      </details>
     </template>
   </div>
 </template>

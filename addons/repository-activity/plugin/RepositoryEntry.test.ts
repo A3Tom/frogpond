@@ -22,7 +22,7 @@ describe('compact repository entry', () => {
     const view = open()
     expect(view.get('.ra-parent').text()).toBe('personal / tools')
     expect(view.get('.ra-name').text()).toBe('frogpond')
-    expect(view.get('.ra-name').attributes('href')).toBe('https://github.com/tom/frogpond')
+    expect(view.get('.ra-name').attributes('href')).toBe('vscode://file/data/repositories/personal/tools/frogpond/?windowId=_blank')
     expect(view.text()).toContain('main')
     expect(view.text()).toContain('Uncommitted changes')
     expect(view.text()).not.toContain('/data/repositories')
@@ -53,34 +53,41 @@ describe('compact repository entry', () => {
   it('uses the connection name for repositories directly inside a root and does not link unsafe remotes', () => {
     const view = open({ fullName: 'frogpond', remoteUrl: 'javascript:alert(1)', lastActivityAt: null })
     expect(view.get('.ra-parent').text()).toBe('Personal projects')
-    expect(view.get('.ra-name').element.tagName).toBe('STRONG')
+    expect(view.get('.ra-name').attributes('href')).toBe('vscode://file/data/repositories/personal/tools/frogpond/?windowId=_blank')
     expect(view.find('.ra-remote').exists()).toBe(false)
     expect(view.get('.ra-entry-time').attributes('aria-label')).toBe('Activity time unavailable')
     view.unmount()
   })
 
-  it('opens the local project in VS Code and places a separate safe remote action below it', () => {
+  it('opens the title and folder in VS Code without replacing another project, with a separate remote action', () => {
     const view = open()
-    const folder = view.get('a[aria-label="Open frogpond in VS Code"]')
-    const remote = view.get('a[aria-label="Open remote for frogpond"]')
-    expect(folder.attributes('href')).toBe('vscode://file/data/repositories/personal/tools/frogpond/')
-    expect(folder.attributes('draggable')).toBe('false')
+    const folder = view.get('a.ra-entry-icon')
+    const title = view.get('a.ra-name')
+    const remote = view.get('a[aria-label="Open frogpond on GitHub"]')
+    for (const link of [folder, title]) {
+      expect(link.attributes()).toMatchObject({
+        href: 'vscode://file/data/repositories/personal/tools/frogpond/?windowId=_blank',
+        'aria-label': 'Open frogpond in VS Code', draggable: 'false',
+      })
+      expect(link.attributes('target')).toBeUndefined()
+    }
     expect(remote.attributes()).toMatchObject({
       href: 'https://github.com/tom/frogpond', target: '_blank', rel: 'noopener noreferrer', draggable: 'false',
     })
     expect(view.get('.ra-entry-actions').findAll('a').map(link => link.attributes('aria-label')))
-      .toEqual(['Open frogpond in VS Code', 'Open remote for frogpond'])
+      .toEqual(['Open frogpond in VS Code', 'Open frogpond on GitHub'])
     expect(view.get('.ra-name').attributes('draggable')).toBe('false')
     view.unmount()
   })
 
   it.each([
-    ['/data/My project #1?/café%folder', 'vscode://file/data/My%20project%20%231%3F/caf%C3%A9%25folder/'],
-    ['/data/project/', 'vscode://file/data/project/'],
-    ['C:\\Projects\\My repo', 'vscode://file/C%3A/Projects/My%20repo/'],
+    ['/data/My project #1?/café%folder', 'vscode://file/data/My%20project%20%231%3F/caf%C3%A9%25folder/?windowId=_blank'],
+    ['/data/project/', 'vscode://file/data/project/?windowId=_blank'],
+    ['C:\\Projects\\My repo', 'vscode://file/C%3A/Projects/My%20repo/?windowId=_blank'],
   ])('encodes the project directory %s without treating its names as URL syntax', (localPath, expected) => {
     const view = open({ localPath })
     expect(view.get('a.ra-entry-icon').attributes('href')).toBe(expected)
+    expect(view.get('a.ra-name').attributes('href')).toBe(expected)
     expect(view.text()).not.toContain(localPath)
     view.unmount()
   })
@@ -90,6 +97,7 @@ describe('compact repository entry', () => {
     expect(view.find('a.ra-entry-icon').exists()).toBe(false)
     expect(view.get('.ra-entry-icon').attributes('aria-hidden')).toBe('true')
     expect(view.find('a.ra-remote').exists()).toBe(true)
+    expect(view.get('a.ra-name').attributes('href')).toBe('https://github.com/tom/frogpond')
     view.unmount()
   })
 
@@ -99,6 +107,37 @@ describe('compact repository entry', () => {
     expect(view.find('a.ra-entry-icon').exists()).toBe(false)
     expect(view.get('.ra-entry-icon').classes()).toContain('ra-entry-icon--github')
     expect(view.find('a.ra-remote').exists()).toBe(true)
+    expect(view.get('a.ra-name').attributes()).toMatchObject({
+      href: 'https://github.com/tom/frogpond', target: '_blank', rel: 'noopener noreferrer',
+    })
+    view.unmount()
+  })
+
+  it.each([
+    ['https://github.com/tom/frogpond', 'github', 'Open frogpond on GitHub'],
+    ['https://GITHUB.COM/tom/frogpond', 'github', 'Open frogpond on GitHub'],
+    ['https://dev.azure.com/team/project/_git/frogpond', 'devops', 'Open frogpond on Azure DevOps'],
+    ['https://team.visualstudio.com/project/_git/frogpond', 'devops', 'Open frogpond on Azure DevOps'],
+    ['https://gitlab.com/tom/frogpond', 'generic', 'Open remote for frogpond'],
+    ['https://github.com.example.org/tom/frogpond', 'generic', 'Open remote for frogpond'],
+    ['https://dev.azure.com.example.org/tom/frogpond', 'generic', 'Open remote for frogpond'],
+    ['https://team.visualstudio.com.example.org/tom/frogpond', 'generic', 'Open remote for frogpond'],
+    ['https://notvisualstudio.com/tom/frogpond', 'generic', 'Open remote for frogpond'],
+  ])('identifies the remote provider from the hostname for %s', (remoteUrl, provider, label) => {
+    const view = open({ remoteUrl })
+    const remote = view.get('a.ra-remote')
+    expect(remote.classes()).toContain(`ra-remote--${provider}`)
+    expect(remote.attributes('aria-label')).toBe(label)
+    expect(remote.get('svg').attributes('viewBox')).toBe(provider === 'generic' ? '0 0 20 20' : '0 0 24 24')
+    expect(view.get('a.ra-entry-icon').attributes('href')).toBe('vscode://file/data/repositories/personal/tools/frogpond/?windowId=_blank')
+    view.unmount()
+  })
+
+  it('does not show a remote action for a repository without a remote', () => {
+    const view = open({ remoteUrl: null })
+    expect(view.find('.ra-remote').exists()).toBe(false)
+    expect(view.find('a.ra-entry-icon').exists()).toBe(true)
+    expect(view.get('a.ra-name').attributes('href')).toBe('vscode://file/data/repositories/personal/tools/frogpond/?windowId=_blank')
     view.unmount()
   })
 })

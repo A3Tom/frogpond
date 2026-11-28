@@ -35,9 +35,12 @@ const editor = computed(() => {
   const absolute = path.startsWith('/') ? path : /^[a-z]:[\\/]/i.test(path) ? `/${path.replaceAll('\\', '/')}` : null
   if (!absolute) return null
   try {
-    return `vscode://file${absolute.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '')}/`
+    // Request a new window for unopened projects. VS Code first checks whether
+    // this folder already has a window and focuses that one when it does.
+    return `vscode://file${absolute.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '')}/?windowId=_blank`
   } catch { return null }
 })
+const editorLabel = computed(() => `Open ${props.repository.name} in VS Code`)
 const favouriteLabel = computed(() => `${props.favourite ? 'Unfavourite' : 'Favourite'} ${props.repository.name}`)
 const activityTime = computed(() => {
   const timestamp = props.repository.lastActivityAt
@@ -62,7 +65,7 @@ const fullTime = computed(() => props.repository.lastActivityAt
 <template>
   <div class="ra-entry">
     <div class="ra-entry-actions">
-      <component :is="editor ? 'a' : 'span'" class="ra-entry-icon" :class="`ra-entry-icon--${kind}`" :href="editor ?? undefined" :aria-label="editor ? `Open ${repository.name} in VS Code` : undefined" :title="editor ? `Open ${repository.name} in VS Code` : undefined" :aria-hidden="editor ? undefined : true" :draggable="false">
+      <component :is="editor ? 'a' : 'span'" class="ra-entry-icon" :class="`ra-entry-icon--${kind}`" :href="editor ?? undefined" :aria-label="editor ? editorLabel : undefined" :title="editor ? editorLabel : undefined" :aria-hidden="editor ? undefined : true" :draggable="false">
         <svg v-if="kind === 'local'" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.5 2H16A1.5 1.5 0 0 1 17.5 7.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
         <svg v-else aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M6.5 3H16v14H6.5A2.5 2.5 0 0 1 4 14.5v-9A2.5 2.5 0 0 1 6.5 3Zm0 0v10H16M8.5 6h4M8.5 9h3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </component>
@@ -77,7 +80,8 @@ const fullTime = computed(() => props.repository.lastActivityAt
     <time v-if="repository.lastActivityAt" class="ra-entry-time" :datetime="repository.lastActivityAt" :title="fullTime">{{ activityTime }}</time>
     <span v-else class="ra-entry-time" :title="fullTime" aria-label="Activity time unavailable">{{ activityTime }}</span>
 
-    <a v-if="remote" class="fp-link ra-name" :href="remote" :title="repository.name" target="_blank" rel="noopener noreferrer" :draggable="false">{{ repository.name }}</a>
+    <a v-if="editor" class="fp-link ra-name" :href="editor" :aria-label="editorLabel" :title="editorLabel" :draggable="false">{{ repository.name }}</a>
+    <a v-else-if="remote" class="fp-link ra-name" :href="remote" :title="repository.name" target="_blank" rel="noopener noreferrer" :draggable="false">{{ repository.name }}</a>
     <strong v-else class="ra-name" :title="repository.name">{{ repository.name }}</strong>
     <button class="ra-favourite" type="button" :aria-label="favouriteLabel" :title="favouriteLabel" :aria-pressed="favourite" :disabled="favouritingDisabled" @click="emit('toggleFavourite')">
       <svg aria-hidden="true" viewBox="0 0 20 20" :fill="favourite ? 'currentColor' : 'none'"><path d="m10 2 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8L10 2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" /></svg>
@@ -94,23 +98,21 @@ const fullTime = computed(() => props.repository.lastActivityAt
 <style>
 [data-plugin="repository.activity"] .ra-entry { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; min-width: 0; }
 [data-plugin="repository.activity"] .ra-entry-actions { grid-column: 1; grid-row: 1 / 4; display: flex; flex-direction: column; align-items: center; align-self: start; gap: 2px; padding-top: 4px; }
-[data-plugin="repository.activity"] .ra-entry-icon, [data-plugin="repository.activity"] .ra-remote { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 5px; color: #b7cdbf; }
-[data-plugin="repository.activity"] .ra-entry a.ra-entry-icon:hover, [data-plugin="repository.activity"] .ra-remote:hover { color: #e4eee5; background: #ffffff0a; }
-[data-plugin="repository.activity"] .ra-entry a.ra-entry-icon:focus-visible, [data-plugin="repository.activity"] .ra-remote:focus-visible { outline: 2px solid #bbd7c1; outline-offset: 2px; }
-[data-plugin="repository.activity"] .ra-entry-icon--github { color: #c8c9db; }
+[data-plugin="repository.activity"] .ra-entry-icon, [data-plugin="repository.activity"] .ra-remote { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 5px; color: var(--fp-muted, var(--muted)); }
+[data-plugin="repository.activity"] .ra-entry a.ra-entry-icon:hover, [data-plugin="repository.activity"] .ra-remote:hover { color: inherit; background: #ffffff0a; }
+[data-plugin="repository.activity"] .ra-entry a.ra-entry-icon:focus-visible, [data-plugin="repository.activity"] .ra-remote:focus-visible { outline: 2px solid var(--fp-accent, var(--accent)); outline-offset: 2px; }
 [data-plugin="repository.activity"] .ra-entry-icon svg { width: 21px; height: 21px; }
-[data-plugin="repository.activity"] .ra-entry .ra-remote { color: #9eafa5; }
 [data-plugin="repository.activity"] .ra-remote svg { width: 15px; height: 15px; }
-[data-plugin="repository.activity"] .ra-parent { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b2c0b8; font-size: 10px; line-height: 1.7; }
-[data-plugin="repository.activity"] .ra-entry-time { grid-column: 3; grid-row: 1; justify-self: end; color: #b8c8bf; font-size: 10px; line-height: 1.7; white-space: nowrap; }
-[data-plugin="repository.activity"] .ra-entry .ra-name { grid-column: 2; grid-row: 2; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #eef3e9; font-size: 13px; font-weight: 550; line-height: 1.7; }
-[data-plugin="repository.activity"] .ra-favourite { grid-column: 3; grid-row: 2; justify-self: end; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 5px; color: #a4b5aa; background: transparent; cursor: pointer; }
+[data-plugin="repository.activity"] .ra-parent { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fp-muted, var(--muted)); font-size: 10px; line-height: 1.7; }
+[data-plugin="repository.activity"] .ra-entry-time { grid-column: 3; grid-row: 1; justify-self: end; color: var(--fp-muted, var(--muted)); font-size: 10px; line-height: 1.7; white-space: nowrap; }
+[data-plugin="repository.activity"] .ra-entry .ra-name { grid-column: 2; grid-row: 2; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-size: 13px; font-weight: 550; line-height: 1.7; }
+[data-plugin="repository.activity"] .ra-favourite { grid-column: 3; grid-row: 2; justify-self: end; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 5px; color: var(--fp-muted, var(--muted)); background: transparent; cursor: pointer; }
 [data-plugin="repository.activity"] .ra-favourite svg { width: 15px; height: 15px; }
 [data-plugin="repository.activity"] .ra-favourite:hover { color: #e7d5a7; background: #ffffff0a; }
 [data-plugin="repository.activity"] .ra-favourite[aria-pressed="true"] { color: #e7d5a7; }
 [data-plugin="repository.activity"] .ra-favourite:disabled { opacity: .4; cursor: default; }
-[data-plugin="repository.activity"] .ra-favourite:focus-visible { outline: 2px solid #bbd7c1; outline-offset: 2px; }
-[data-plugin="repository.activity"] .ra-entry-details { grid-column: 2 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; color: #aebfb4; font-size: 10px; line-height: 1.7; }
+[data-plugin="repository.activity"] .ra-favourite:focus-visible { outline: 2px solid var(--fp-accent, var(--accent)); outline-offset: 2px; }
+[data-plugin="repository.activity"] .ra-entry-details { grid-column: 2 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; color: var(--fp-muted, var(--muted)); font-size: 10px; line-height: 1.7; }
 [data-plugin="repository.activity"] .ra-entry .ra-branch { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-plugin="repository.activity"] .ra-entry .ra-dirty { margin: 0; padding: 0; border: 0; border-radius: 0; color: #e8d4aa; background: transparent; }
 [data-plugin="repository.activity"] .ra-entry .ra-stale { margin: 0; color: #decdae; font-size: inherit; }
