@@ -66,6 +66,48 @@ describe('plugin launchers and drawers', () => {
     expect(document.activeElement).toBe(trigger.element)
   })
 
+  it('keeps icon launchers compact while switching panels and clears the active state when closed', async () => {
+    const notes: InstalledPlugin = { ...plugin, id: 'test.notes', name: 'Notes', path: 'addons/test.notes/', icon: undefined }
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [plugin, notes] })
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Enable Repositories"]').trigger('click')
+    await app.get('[aria-label="Enable Notes"]').trigger('click')
+    const repositories = app.get('.plugin-launcher [aria-label="Repositories"]')
+    const notesTrigger = app.get('.plugin-launcher [aria-label="Notes"]')
+    expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
+    expect(notesTrigger.get('.plugin-launcher-label').text()).toBe('Notes')
+
+    await repositories.trigger('click')
+    await flushPromises()
+    expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
+    expect(repositories.attributes('aria-expanded')).toBe('true')
+    expect(notesTrigger.attributes('aria-expanded')).toBe('false')
+    expect(app.get('.plugin-panel').attributes('id')).toBe(repositories.attributes('aria-controls'))
+
+    await notesTrigger.trigger('click')
+    await flushPromises()
+    expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
+    expect(repositories.attributes('aria-expanded')).toBe('false')
+    expect(notesTrigger.attributes('aria-expanded')).toBe('true')
+    expect(app.findAll('.plugin-panel')).toHaveLength(1)
+    expect(app.get('.plugin-panel').attributes('id')).toBe(notesTrigger.attributes('aria-controls'))
+    await app.get('[aria-label="Close notes"]').trigger('click')
+    expect(notesTrigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(notesTrigger.element)
+
+    await repositories.trigger('click')
+    await flushPromises()
+    expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await app.vm.$nextTick()
+    expect(app.find('.plugin-panel').exists()).toBe(false)
+    expect(repositories.attributes('aria-expanded')).toBe('false')
+    expect(repositories.find('.plugin-launcher-label').exists()).toBe(false)
+    expect(document.activeElement).toBe(repositories.element)
+  })
+
   it('hides plugins from Customize and the launcher, persists visibility, and restores them disabled', async () => {
     const data = { version: 3, favourites: ['keep me'] }
     writeRecord(`plugin.${plugin.id}`, data)

@@ -102,7 +102,12 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
       </div>
     </div>
     <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
-      <button v-for="plugin in pluginPanels" :key="plugin.id" class="chrome-button" :class="{ 'plugin-launcher-icon': plugin.icon }" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)"><AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" /><span v-else>{{ plugin.name }}</span></button>
+      <div class="plugin-launcher-items">
+        <button v-for="plugin in pluginPanels" :key="plugin.id" class="plugin-launcher-button" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">
+          <AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" />
+          <span v-if="!plugin.icon" class="plugin-launcher-label">{{ plugin.name }}</span>
+        </button>
+      </div>
     </nav>
 
     <Transition name="panel"><PhotoDetails v-if="panel === 'photo'" id="photo-panel" :photo="photo" @close="closePanel" @next="nextPhoto" @daily="todaysPhoto" /></Transition>
