@@ -1,0 +1,71 @@
+name: Build release artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Let jsdom supply browser storage during tests.
+      NODE_OPTIONS: --no-experimental-webstorage
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Validate release version
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { readFile } from 'node:fs/promises'
+
+          const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+          const manifest = JSON.parse(await readFile('public/manifest.json', 'utf8'))
+          assert.equal(manifest.version, pkg.version, 'Package and extension versions must match')
+          if (process.env.GITHUB_REF_TYPE === 'tag') {
+            assert.equal(process.env.GITHUB_REF_NAME, `v${manifest.version}`, 'Release tag must match the extension version')
+          }
+          NODE
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check core
+        run: npm run check
+
+      - name: Test Links add-on
+        run: npm --prefix addons/curated-links test
+
+      - name: Test repository activity add-on and helper
+        run: npm --prefix addons/repository-activity test
+
+      - name: Test release packaging
+        run: npm run release:test
+
+      - name: Build clean release artifacts
+        run: npm run release
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: frogpond-release
+          path: |
+            releases/*.zip
+            releases/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0

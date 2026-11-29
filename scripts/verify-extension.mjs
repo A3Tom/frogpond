@@ -6,17 +6,7 @@ import { inspectPackage } from './addons.mjs'
 
 // Validate the actual production artifact that Chrome and Edge will load.
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
-const dist = path.join(projectRoot, 'dist')
-
-async function localAsset(relativePath) {
-  assert(typeof relativePath === 'string' && relativePath.length > 0, 'Missing asset path')
-  assert(!/^(?:[a-z]+:|\/\/)/i.test(relativePath), `Remote asset: ${relativePath}`)
-  const absolutePath = path.resolve(dist, relativePath)
-  assert(absolutePath.startsWith(`${dist}${path.sep}`), `Asset escapes dist: ${relativePath}`)
-  const details = await stat(absolutePath)
-  assert(details.isFile() && details.size > 0, `Missing or empty asset: ${relativePath}`)
-  return absolutePath
-}
+const defaultDist = path.join(projectRoot, 'dist')
 
 async function filesBelow(directory) {
   const entries = await readdir(directory, { withFileTypes: true })
@@ -27,7 +17,18 @@ async function filesBelow(directory) {
   return results.flat()
 }
 
-try {
+export async function verifyExtension(directory = defaultDist) {
+  const dist = path.resolve(directory)
+  async function localAsset(relativePath) {
+    assert(typeof relativePath === 'string' && relativePath.length > 0, 'Missing asset path')
+    assert(!/^(?:[a-z]+:|\/\/)/i.test(relativePath), `Remote asset: ${relativePath}`)
+    const absolutePath = path.resolve(dist, relativePath)
+    assert(absolutePath.startsWith(`${dist}${path.sep}`), `Asset escapes dist: ${relativePath}`)
+    const details = await stat(absolutePath)
+    assert(details.isFile() && details.size > 0, `Missing or empty asset: ${relativePath}`)
+    return absolutePath
+  }
+
   const manifest = JSON.parse(await readFile(path.join(dist, 'manifest.json'), 'utf8'))
   assert.equal(manifest.manifest_version, 3, 'Use Manifest V3')
   assert.equal(manifest.chrome_url_overrides?.newtab, 'index.html', 'Missing new-tab override')
@@ -79,8 +80,17 @@ try {
   const photos = files.filter((entry) => /\.(?:avif|jpe?g|webp)$/i.test(entry))
   assert(photos.length > 0, 'No bundled background photos found')
   console.log(`Extension verified: Manifest V3, local scripts/styles, 4 icons, ${photos.length} bundled photos, ${packageIds.size} local packages.`)
-} catch (error) {
-  console.error(`Extension verification failed: ${error.message}`)
-  console.error('Run npm run build to produce and verify the extension artifact.')
-  process.exitCode = 1
+  return { manifest, packages: catalog.packages, photoCount: photos.length }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2)
+  Promise.resolve().then(() => {
+    assert(args.length <= 1, 'Usage: node scripts/verify-extension.mjs [extension-directory]')
+    return verifyExtension(args[0])
+  }).catch(error => {
+    console.error(`Extension verification failed: ${error.message}`)
+    console.error('Run npm run build to produce and verify the extension artifact.')
+    process.exitCode = 1
+  })
 }

@@ -312,6 +312,7 @@ void load()
       <section class="ra-section" aria-label="Favourites">
         <div class="ra-section-heading">
           <h3><button ref="favouritesToggle" class="ra-section-toggle" type="button" :aria-expanded="!preferences.collapsed?.favourites" :aria-controls="`ra-favourites-${sectionId}`" :disabled="preferencesBlocked" @click="toggleSection('favourites')"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>Favourites</button></h3>
+          <button v-if="!preferences.collapsed?.favourites && (favouriteRows.length > 1 || arranging)" class="ra-arrange" type="button" :aria-pressed="arranging" :disabled="preferencesBlocked" @click="arranging = !arranging">{{ arranging ? 'Done' : 'Arrange' }}</button>
         </div>
         <div :id="`ra-favourites-${sectionId}`" ref="favouritesBody" v-show="!preferences.collapsed?.favourites" class="ra-section-body">
           <p v-if="arranging && favouriteRows.length > 1" class="ra-section-note fp-muted">Drag to reorder, or use the move buttons.</p>

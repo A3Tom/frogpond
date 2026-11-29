@@ -97,24 +97,50 @@ async function replaceDirectory(staged, target) {
   if (hadTarget) await rm(backup, { recursive: true, force: true })
 }
 
+async function writePackages(targetDirectory, candidates) {
+  assert(await exists(path.join(targetDirectory, 'index.html')), 'Build Frogpond before assembling additions')
+  candidates.sort((a, b) => a.pkg.id.localeCompare(b.pkg.id))
+  const packages = candidates.map(({ pkg }) => pkg)
+  const staged = path.join(targetDirectory, `.addons-staging-${randomUUID()}`)
+  await mkdir(staged)
+  try {
+    for (const { source, pkg } of candidates) {
+      const destination = path.join(staged, pkg.id)
+      await cp(source, destination, { recursive: true })
+      const copy = await inspectPackage(destination)
+      assert(copy.revision === pkg.revision, 'Package changed while copying; retry after its build finishes')
+    }
+    await writeFile(path.join(staged, 'catalog.json'), JSON.stringify({ version: 1, packages }, null, 2) + '\n')
+    await replaceDirectory(staged, path.join(targetDirectory, 'addons'))
+  } finally { await rm(staged, { recursive: true, force: true }) }
+  return packages
+}
+
+// Release assembly uses only these explicit sources, never the private package store.
+export async function assemblePackages(targetDirectory, sourceDirectories) {
+  assert(Array.isArray(sourceDirectories), 'Package sources must be an array of directories')
+  const candidates = []
+  for (const directory of sourceDirectories) {
+    const source = path.resolve(directory)
+    const pkg = await inspectPackage(source)
+    assert(!candidates.some(item => item.pkg.id === pkg.id), `Duplicate package ID in assembly: ${pkg.id}`)
+    candidates.push({ source, pkg })
+  }
+  return writePackages(path.resolve(targetDirectory), candidates)
+}
+
 export async function restore() {
   assert(await exists(path.join(dist, 'index.html')), 'Build Frogpond before restoring additions')
   const directories = await exists(store) ? (await readdir(store, { withFileTypes: true })).filter(entry => !entry.name.startsWith('.')) : []
-  const packages = []
+  const candidates = []
   for (const directory of directories) {
     assert(directory.isDirectory(), `Unexpected file in package store: ${directory.name}`)
-    const pkg = await inspectPackage(path.join(store, directory.name))
-    assert(pkg.id === directory.name && !packages.some(item => item.id === pkg.id), 'Package directory or duplicate ID is invalid')
-    packages.push(pkg)
+    const source = path.join(store, directory.name)
+    const pkg = await inspectPackage(source)
+    assert(pkg.id === directory.name && !candidates.some(item => item.pkg.id === pkg.id), 'Package directory or duplicate ID is invalid')
+    candidates.push({ source, pkg })
   }
-  packages.sort((a, b) => a.id.localeCompare(b.id))
-  const staged = path.join(dist, `.addons-staging-${randomUUID()}`)
-  await mkdir(staged)
-  try {
-    for (const pkg of packages) await cp(path.join(store, pkg.id), path.join(staged, pkg.id), { recursive: true })
-    await writeFile(path.join(staged, 'catalog.json'), JSON.stringify({ version: 1, packages }, null, 2) + '\n')
-    await replaceDirectory(staged, path.join(dist, 'addons'))
-  } finally { await rm(staged, { recursive: true, force: true }) }
+  const packages = await writePackages(dist, candidates)
   console.log(`Restored ${packages.length} local package${packages.length === 1 ? '' : 's'}; reload Frogpond to use changes.`)
 }
 

@@ -28,6 +28,32 @@ After changing core source, build again and click **Reload** on the extension's 
 
 The extension uses Manifest V3. It requests access to the GitHub API for the optional repository connection and `nativeMessaging` for the optional local repository helper. The helper runs on demand after separate registration. The Links add-on can request optional `history` and `favicon` permissions through its **Use browser page details** button to show visited page titles and cached favicons. The baseline clock, photos, and tasks do not use these permissions. See the official [Chrome page override documentation](https://developer.chrome.com/docs/extensions/develop/ui/override-chrome-pages) and [Edge sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
 
+## Build distributable artifacts
+
+The [release workflow](.github/workflows/release.yml) produces clean Chrome/Edge extension ZIPs from a fresh checkout. In GitHub, open **Actions → Build release artifacts → Run workflow**, or push a version tag such as `v0.1.0`. Tags must exactly match the version in both `package.json` and `public/manifest.json`. The workflow runs the core checks, add-on tests, and release packaging tests, then uploads a **frogpond-release** artifact containing:
+
+| File | Contents |
+| --- | --- |
+| `frogpond-<version>-core.zip` | Clock, photos, tasks, and the plugin host, with an empty package catalog |
+| `frogpond-<version>-bundled.zip` | Core plus Links, Repository Activity, and its GitHub/local repository sources |
+| `SHA256SUMS` | SHA-256 checksums for both ZIPs |
+
+The bundled package list is explicit in [scripts/release.mjs](scripts/release.mjs). Packages are compiled from current source and start disabled. Demo packages, private installed packages, browser settings/tasks/links, credentials, and native helper registrations are excluded. Both variants currently retain the permissions declared in the shared extension manifest, including `nativeMessaging` and GitHub API access.
+
+To build the same artifacts locally, use the supported Node version and Python 3 with `python3` on your PATH:
+
+```sh
+npm ci
+npm run release:test
+npm run release
+```
+
+Outputs go into the gitignored `releases/` directory. The release command uses temporary staging; it does not restore, replace, or read `.frogpond-addons/`, or change your installed `dist/`. It rebuilds the two bundled add-on projects in their usual build directories. ZIP entries have fixed timestamps and permissions; the checksums identify the generated files.
+
+Download and extract the workflow artifact first, then extract the chosen extension ZIP into a permanent folder. Use **Load unpacked** at `chrome://extensions` or `edge://extensions` and select the folder containing `manifest.json`. Keep the folder in place. To update, replace its files, click **Reload**, and open a fresh new tab. The native local repository helper remains a separate machine-specific installation; its automatic registration supports Linux/macOS, with Windows registration unimplemented. See the [helper setup](addons/repository-activity/README.md#local-helper-setup). Configuration can be transferred separately using [export/import](#export-and-import-configuration).
+
+The pipeline uploads downloadable build artifacts; browser-store submission is a separate step. The ZIPs place `manifest.json` at their root and can also be used as the package input for a store submission. No store accounts, credentials, or publishing steps are configured.
+
 ## Baseline features
 
 - High-resolution landscape backgrounds change with your local calendar date. Photo details show the place, photographer, source, and license.
