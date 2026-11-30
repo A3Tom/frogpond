@@ -26,7 +26,7 @@ Open **Customize** to change the clock, layout, background dimming, and visible 
 - Under **Your layout**, use **Customize icon only**, **Location icon only**, and **To-do icon only** to hide individual button labels. **All icons only** also hides the Frogpond wordmark text; switching it off restores every label.
 - Open **Location** for the photograph's place, photographer, source, and license.
 
-The eight bundled photographs rotate by local calendar date and repeat every eight days. The baseline clock, photos, and tasks work offline without an API key. See [photo credits](../public/backgrounds/CREDITS.md).
+The sixteen bundled photographs rotate by local calendar date and repeat every sixteen days. The baseline clock, photos, and tasks work offline without an API key. See [photo credits](../public/backgrounds/CREDITS.md).
 
 ## Enable add-ons
 
