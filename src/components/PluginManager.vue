@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ConnectionBroker } from '../plugins/connections'
+import { compatibleConnections, connectionMode } from '../plugins/connectionSelection'
 import type { InstalledPlugin, InstalledSource, PluginPreferences, SafeConnection, WidgetPosition } from '../plugins/sdk'
 
 const props = defineProps<{
@@ -47,19 +48,24 @@ function preferences(plugin: InstalledPlugin): PluginPreferences {
   }
 }
 function compatible(plugin: InstalledPlugin) {
-  return connections.value.filter(connection => {
-    const requirements = plugin.requires?.filter(requirement => requirement.sourceId === connection.sourceId) ?? []
-    const source = props.sources.find(candidate => candidate.id === connection.sourceId)
-    return requirements.length > 0 && requirements.every(requirement => source?.capabilities.includes(requirement.capability))
-  })
+  return compatibleConnections(plugin, props.sources, connections.value)
+}
+function usesAllConnections(plugin: InstalledPlugin) {
+  return connectionMode(plugin, preferences(plugin)) === 'all'
+}
+function selectedIds(plugin: InstalledPlugin) {
+  return usesAllConnections(plugin) ? compatible(plugin).map(connection => connection.id) : preferences(plugin).connectionIds
+}
+function selectAllConnections(plugin: InstalledPlugin, checked: boolean) {
+  emit('update', plugin.id, checked ? { connectionMode: 'all' } : { connectionMode: 'selected', connectionIds: selectedIds(plugin) })
 }
 function selectConnection(plugin: InstalledPlugin, id: string, checked: boolean) {
-  const current = preferences(plugin).connectionIds
-  emit('update', plugin.id, { connectionIds: checked ? [...new Set([...current, id])] : current.filter(value => value !== id) })
+  const current = selectedIds(plugin)
+  emit('update', plugin.id, { connectionMode: 'selected', connectionIds: checked ? [...new Set([...current, id])] : current.filter(value => value !== id) })
 }
 function unavailableIds(plugin: InstalledPlugin) {
   const available = compatible(plugin).map(connection => connection.id)
-  return preferences(plugin).connectionIds.filter(id => !available.includes(id))
+  return selectedIds(plugin).filter(id => !available.includes(id))
 }
 </script>
 
@@ -101,16 +107,20 @@ function unavailableIds(plugin: InstalledPlugin) {
         <fieldset v-if="plugin.requires?.length" class="connection-choices">
           <legend>Connections</legend>
           <p v-if="connectionError" class="manager-error" role="status">{{ connectionError }}</p>
+          <label class="connection-choice">
+            <input type="checkbox" :aria-label="`Use all compatible connections for ${plugin.name}`" :checked="usesAllConnections(plugin)" @change="selectAllConnections(plugin, ($event.target as HTMLInputElement).checked)" />
+            <span>Use all compatible connections<small>Includes connections added later. Uncheck a connection below to choose specific connections.</small></span>
+          </label>
           <label v-for="connection in compatible(plugin)" :key="connection.id" class="connection-choice">
-            <input type="checkbox" :checked="preferences(plugin).connectionIds.includes(connection.id)" @change="selectConnection(plugin, connection.id, ($event.target as HTMLInputElement).checked)" />
+            <input type="checkbox" :aria-label="`Use ${connection.name} for ${plugin.name}`" :checked="selectedIds(plugin).includes(connection.id)" @change="selectConnection(plugin, connection.id, ($event.target as HTMLInputElement).checked)" />
             <span>{{ connection.name }}<small v-if="connection.status !== 'connected'">{{ connection.status }}</small></span>
           </label>
           <label v-for="id in unavailableIds(plugin)" :key="id" class="connection-choice">
-            <input type="checkbox" checked @change="selectConnection(plugin, id, false)" />
+            <input type="checkbox" :aria-label="`Use ${connections.find(connection => connection.id === id)?.name ?? id} for ${plugin.name}`" checked @change="selectConnection(plugin, id, false)" />
             <span>{{ connections.find(connection => connection.id === id)?.name ?? id }}<small>Unavailable — deselect to remove this binding</small></span>
           </label>
           <p v-if="!compatible(plugin).length" class="manager-note">Add a compatible connection below to use this plugin.</p>
-          <p v-else-if="!preferences(plugin).connectionIds.length" class="manager-note">Choose one or more connections.</p>
+          <p v-else-if="!selectedIds(plugin).length" class="manager-note">Choose one or more connections.</p>
         </fieldset>
         <button v-if="plugin.views.settings" class="text-button configure-plugin" type="button" :aria-label="`Configure ${plugin.name}`" @click="emit('configure', plugin.id)">Configure</button>
       </template>

@@ -16,6 +16,7 @@ const bundledPackages = [
   { id: 'curated.links', directory: 'addons/curated-links/dist' },
   { id: 'github.repositories', directory: 'addons/repository-activity/dist/github-source' },
   { id: 'local.repositories', directory: 'addons/repository-activity/dist/local-source' },
+  { id: 'pipeline.activity', directory: 'addons/repository-activity/dist/pipelines-plugin' },
   { id: 'repository.activity', directory: 'addons/repository-activity/dist/plugin' },
 ]
 

@@ -34,7 +34,7 @@ export function validateMetadata(metadata) {
   }
   if (metadata.kind === 'plugin') {
     assert(metadata.views && (metadata.views.panel || metadata.views.widget), 'A plugin needs a panel or widget')
-    if (metadata.icon !== undefined) assert(['repository', 'links'].includes(metadata.icon), 'Unsupported plugin launcher icon')
+    if (metadata.icon !== undefined) assert(['repository', 'links', 'pipelines'].includes(metadata.icon), 'Unsupported plugin launcher icon')
     if (metadata.views.panel?.presentation !== undefined) assert(metadata.views.panel.presentation === 'drawer', 'Unsupported panel presentation')
     for (const [kind, sizes] of [['panel', ['regular', 'wide']], ['widget', ['compact', 'regular']]]) {
       const view = metadata.views[kind]
@@ -45,6 +45,7 @@ export function validateMetadata(metadata) {
       assert(Array.isArray(metadata.requires), 'Invalid source requirements')
       metadata.requires.forEach(item => assert(item && typeof item.sourceId === 'string' && idPattern.test(item.sourceId) && nonempty(item.capability), 'Invalid source requirement'))
     }
+    if (metadata.defaultConnections !== undefined) assert(metadata.defaultConnections === 'all', 'Unsupported default connection selection')
   } else {
     assert(uniqueStrings(metadata.capabilities), 'Source capabilities are required and must be unique')
     assert(Array.isArray(metadata.fields), 'Source fields must be an array')

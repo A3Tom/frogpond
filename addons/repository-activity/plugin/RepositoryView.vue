@@ -301,7 +301,7 @@ void load()
     <div v-if="!connections.length" class="ra-empty">
       <svg class="ra-empty-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M8 5h11a1 1 0 0 1 1 1v14H8a4 4 0 0 1-4-4V6a3 3 0 0 1 3-3h1v13H7a3 3 0 0 0 0 6h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><path d="M12 9h4m-4 4h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
       <h3>Your projects, close at hand</h3>
-      <p>Create a Local repositories, GitHub repositories, or Azure DevOps connection in Customize, then select it for Repositories. Each source works on its own.</p>
+      <p>Create a Local repositories, GitHub repositories, or Azure DevOps connection in Customize. For Repositories, use all compatible connections or choose individual connections.</p>
     </div>
 
     <template v-else>

@@ -5,8 +5,21 @@
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",
-  "capabilities": ["repository-activity"],
+  "capabilities": [
+    "repository-activity",
+    "pipelines"
+  ],
   "fields": [
-    { "key": "token", "label": "GitHub personal access token", "type": "secret", "required": true }
+    {
+      "key": "token",
+      "label": "GitHub personal access token (Actions: Read for pipelines)",
+      "type": "secret",
+      "required": true
+    },
+    {
+      "key": "pipelineRepositories",
+      "label": "Pipeline repositories (optional, comma-separated owner/repo; blank discovers recent repositories)",
+      "type": "text"
+    }
   ]
 }

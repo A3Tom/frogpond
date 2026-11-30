@@ -41,6 +41,7 @@ function compatiblePreferences(value: unknown): boolean {
   if (!record(value) || value.version !== 1 || typeof value.enabled !== 'boolean' || typeof value.widget !== 'boolean'
     || !Array.isArray(value.connectionIds) || value.connectionIds.some(id => typeof id !== 'string')) return false
   return (value.hidden === undefined || typeof value.hidden === 'boolean')
+    && (value.connectionMode === undefined || value.connectionMode === 'all' || value.connectionMode === 'selected')
     && (value.panelSide === undefined || value.panelSide === 'left' || value.panelSide === 'right')
     && (value.widgetSide === undefined || value.widgetSide === 'left' || value.widgetSide === 'right' || value.widgetSide === 'clock')
     && (value.panelSize === undefined || value.panelSize === 'regular' || value.panelSize === 'wide')

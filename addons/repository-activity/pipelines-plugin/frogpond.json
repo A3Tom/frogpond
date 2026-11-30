@@ -1,0 +1,22 @@
+{
+  "id": "pipeline.activity",
+  "kind": "plugin",
+  "name": "Pipelines",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "styles": ["style.css"],
+  "icon": "pipelines",
+  "defaultConnections": "all",
+  "views": {
+    "panel": {
+      "sizes": ["wide", "regular"],
+      "positions": ["right", "left"],
+      "presentation": "drawer"
+    }
+  },
+  "requires": [
+    { "sourceId": "github.repositories", "capability": "pipelines" },
+    { "sourceId": "azure.devops", "capability": "pipelines" }
+  ]
+}

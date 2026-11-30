@@ -75,6 +75,34 @@ describe('global configuration manifests', () => {
     expect(() => parseConfigManifest(JSON.stringify(exported))).toThrow()
   })
 
+  it.each([undefined, 'all', 'selected'] as const)('round trips connection selection mode %s without changing connection IDs', async connectionMode => {
+    const saved = { ...preferences(), ...(connectionMode ? { connectionMode } : {}) }
+    writeRecord('preferences.repository.activity', saved)
+    const exported = parseConfigManifest(createConfigManifest(workspace()))
+    await applyConfigManifest(exported)
+    expect(readRecord('preferences.repository.activity')).toEqual(saved)
+  })
+
+  it.each(['automatic', null, true])('rejects unsupported connection selection mode %s and retains saved records', async connectionMode => {
+    const incoming = manifest()
+    incoming.addons['preferences.repository.activity'] = { version: 1, value: { ...preferences(), connectionMode } }
+    const original = JSON.stringify(workspace())
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, original)
+    expect(() => parseConfigManifest(JSON.stringify(incoming))).toThrow('preferences.repository.activity')
+    await expect(applyConfigManifest(incoming)).rejects.toThrow('preferences.repository.activity')
+    expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe(original)
+
+    writeRecord('preferences.repository.activity', { ...preferences(), connectionMode })
+    const retained = localStorage.getItem(PREFIX + 'preferences.repository.activity')
+    expect(() => createConfigManifest(workspace())).toThrow('preferences.repository.activity')
+    await expect(applyConfigManifest(manifest())).resolves.toBeUndefined()
+    expect(localStorage.getItem(PREFIX + 'preferences.repository.activity')).toBe(retained)
+    const replacement = manifest()
+    replacement.addons['preferences.repository.activity'] = { version: 1, value: preferences() }
+    await expect(applyConfigManifest(replacement)).rejects.toThrow('retained; import was cancelled')
+    expect(localStorage.getItem(PREFIX + 'preferences.repository.activity')).toBe(retained)
+  })
+
   it('exports live settings/tasks and all scoped plugin records while excluding credentials, caches, and unrelated data', () => {
     writeRecord('preferences.demo.items', { ...preferences(), hidden: true, enabled: false })
     writeRecord('plugin.demo.items', { version: 8, filter: 'open' })

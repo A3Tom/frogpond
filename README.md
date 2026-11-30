@@ -26,7 +26,7 @@ npm run build
 
 After changing core source, build again and click **Reload** on the extension's card. Open a fresh new tab to see the update. Add-on source changes need a separate build and install as described below. Removing or disabling Frogpond restores the browser's usual new-tab behavior. Another new-tab extension can compete with this one, so enable only the one you want to use. Chrome does not allow extensions to replace the incognito new-tab page.
 
-The extension uses Manifest V3. It requests access to `api.github.com` and `dev.azure.com` for the optional repository connections and `nativeMessaging` for the optional local repository helper. The helper runs on demand after separate registration. The Links add-on can request optional `history` and `favicon` permissions through its **Use browser page details** button to show visited page titles and cached favicons. The baseline clock, photos, and tasks do not use these permissions. See the official [Chrome page override documentation](https://developer.chrome.com/docs/extensions/develop/ui/override-chrome-pages) and [Edge sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
+The extension uses Manifest V3. It requests access to `api.github.com` and `dev.azure.com` for the optional repository and pipeline connections and `nativeMessaging` for the optional local repository helper. The helper runs on demand after separate registration. The Links add-on can request optional `history` and `favicon` permissions through its **Use browser page details** button to show visited page titles and cached favicons. The baseline clock, photos, and tasks do not use these permissions. See the official [Chrome page override documentation](https://developer.chrome.com/docs/extensions/develop/ui/override-chrome-pages) and [Edge sideloading instructions](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading).
 
 ## Build distributable artifacts
 
@@ -35,7 +35,7 @@ The [release workflow](.github/workflows/release.yml) produces clean Chrome/Edge
 | File | Contents |
 | --- | --- |
 | `frogpond-<version>-core.zip` | Clock, photos, tasks, and the plugin host, with an empty package catalog |
-| `frogpond-<version>-bundled.zip` | Core plus Links, Repository Activity, and its GitHub/local/Azure DevOps sources |
+| `frogpond-<version>-bundled.zip` | Core plus Links, Repositories, Pipelines, and the GitHub/local/Azure DevOps sources |
 | `SHA256SUMS` | SHA-256 checksums for both ZIPs |
 
 The bundled package list is explicit in [scripts/release.mjs](scripts/release.mjs). Packages are compiled from current source and start disabled. Demo packages, private installed packages, browser settings/tasks/links, credentials, and native helper registrations are excluded. Both variants currently retain the permissions declared in the shared extension manifest, including `nativeMessaging` and GitHub/Azure DevOps API access.
@@ -90,7 +90,7 @@ npm run examples:build
 npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
 ```
 
-To build all nine included packages, run `npm run addons:build`. It runs the four example builds, the four repository activity builds, and the curated links build. Outputs stay in `examples/<name>/dist`, `addons/repository-activity/dist/<package>`, and `addons/curated-links/dist`. This command compiles packages; installation remains a separate step. To build and reinstall all nine:
+To build all ten included packages, run `npm run addons:build`. It runs the four example builds, the five repository and pipeline builds, and the curated links build. Outputs stay in `examples/<name>/dist`, `addons/repository-activity/dist/<package>`, and `addons/curated-links/dist`. This command compiles packages; installation remains a separate step. To build and reinstall all ten:
 
 ```sh
 npm run addons:build
@@ -98,12 +98,13 @@ npm run addons:install -- \
   examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist \
   addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source \
   addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin \
+  addons/repository-activity/dist/pipelines-plugin \
   addons/curated-links/dist
 ```
 
 Reload the unpacked extension, then use **Customize** to enable plugins, show their widgets, and configure connections. Packages start disabled. Enabled plugin panels appear in the centered footer bar alongside Location and To-do; scroll the bar horizontally when space is limited. Pinned links provides a useful panel and optional compact widget; the demo packages show two plugins sharing a connection while also using a second connection to the same source.
 
-The separately built [repository activity add-on](addons/repository-activity/README.md) adds an icon opening a glass drawer of GitHub commits, local file activity, and Azure DevOps repositories. Its three sources use independent named connections. The source selector shows only types configured and selected for Repositories. The local source uses a small on-demand Git helper; cloud sources use personal access tokens. See the add-on's setup instructions for installation, helper registration, and [Azure DevOps connections](addons/repository-activity/README.md#azure-devops-setup). The Azure DevOps source is separate from the view so a future pipelines plugin can share its connections; pipelines are not implemented yet.
+The separately built [repository activity add-on](addons/repository-activity/README.md) adds an icon opening a glass drawer of GitHub commits, local file activity, and Azure DevOps repositories. Its three sources use independent named connections. Repositories and Pipelines use all configured compatible connections by default; Customize lets you choose specific connections instead. Existing nonempty selections are retained. The source selector shows only types in use. The local source uses a small on-demand Git helper; cloud sources use personal access tokens. See the add-on's setup instructions for installation, helper registration, and [Azure DevOps connections](addons/repository-activity/README.md#azure-devops-setup). The separate **Pipelines** icon opens a drawer sharing the GitHub and Azure DevOps connections. It shows active and latest runs, expandable stage/job/step progress, and pipeline favourites. Enable it in Customize; cloud tokens also need read access to Actions or Azure Builds. See [pipeline setup](addons/repository-activity/README.md#pipelines-setup).
 
 The separately built [curated links add-on](addons/curated-links/README.md) adds a Links drawer with quick links, optional custom names, and nested lists. Star links to favourite them, then enable **Show Links widget** in Customize to see manually reorderable quick links under the clock, with favicons above truncated names. Drawer entries show a favicon followed by the custom name, visited page title, or URL. **Use browser page details** enables optional browser permissions; without them, or for unvisited pages, links use placeholder icons and URLs unless named.
 

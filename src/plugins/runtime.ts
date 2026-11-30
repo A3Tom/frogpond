@@ -1,6 +1,7 @@
 import { computed, reactive, ref } from 'vue'
 import { importPackage, loadCatalog, loadSource, packageUrl } from './catalog'
 import { ConnectionBroker } from './connections'
+import { selectedConnections } from './connectionSelection'
 import { PREFIX, readRecord, storageAvailable, subscribeRecords, writeRecord } from './records'
 import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PanelAction, PluginContext, PluginInstance, PluginModule, PluginPreferences, ViewKind } from './sdk'
 
@@ -27,7 +28,7 @@ export function createPluginRuntime() {
     const saved = readRecord<PluginPreferences>(`preferences.${id}`)
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!saved) return defaults(plugin)
-    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
+    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || (saved.connectionMode !== undefined && saved.connectionMode !== 'all' && saved.connectionMode !== 'selected') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
     const pref = { ...defaults(plugin), ...saved }
     if (pref.hidden) pref.enabled = false
     // Compatible package updates may narrow their supported sizes or placement.
@@ -58,7 +59,8 @@ export function createPluginRuntime() {
     try {
       // Read before every edit so different fields saved in another tab are retained.
       const saved = readPreferences(id)
-      const next = { ...saved, ...patch, version: 1 }
+      const next = { ...saved, ...patch, version: 1,
+        ...('connectionIds' in patch && !('connectionMode' in patch) ? { connectionMode: 'selected' as const } : {}) }
       if (next.hidden) next.enabled = false
       writeRecord(`preferences.${id}`, next)
       if ('enabled' in patch) delete issues[id]
@@ -129,15 +131,14 @@ export function createPluginRuntime() {
       connections: {
         list() {
           guard()
-          const ids = preferences[plugin.id]?.connectionIds ?? []
-          return broker.safeList().filter(conn => ids.includes(conn.id) && plugin.requires?.some(req => req.sourceId === conn.sourceId))
+          return selectedConnections(plugin, preferences[plugin.id] ?? defaults(plugin), sources.value, broker.safeList())
         },
         subscribe(listener) { return subscribe(cb => subscribeRecords(key => { if (key === null || key.startsWith(PREFIX + 'connection.') || key === PREFIX + `preferences.${plugin.id}`) cb() }), listener) },
       },
       query(id, capability, params, options) {
         guard()
-        const connection = broker.safeList().find(conn => conn.id === id)
-        if (!preferences[plugin.id]?.connectionIds.includes(id) || !plugin.requires?.some(req => req.sourceId === connection?.sourceId && req.capability === capability)) return Promise.resolve({ connectionId: id, status: 'error', error: 'Select a compatible connection in Customize.' })
+        const connection = context.connections.list().find(conn => conn.id === id)
+        if (!connection || !plugin.requires?.some(req => req.sourceId === connection.sourceId && req.capability === capability)) return Promise.resolve({ connectionId: id, status: 'error', error: 'Select a compatible connection in Customize.' })
         return broker.query(id, capability, params, { ...options, signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal })
       },
       openPanel() { guard(); if (plugin.views.panel) onOpenPanel(plugin.id) },

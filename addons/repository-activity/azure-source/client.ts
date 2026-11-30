@@ -34,7 +34,7 @@ export function setup(request: SourceRequest): AzureSetup {
 }
 
 /** Never follow API-provided links, redirects, or include provider error bodies. */
-export async function azure(client: AzureSetup, path: string, parameters: URLSearchParams, signal: AbortSignal): Promise<unknown> {
+export async function azure(client: AzureSetup, path: string, parameters: URLSearchParams, signal: AbortSignal, onHeaders?: (headers: Headers) => void): Promise<unknown> {
   signal.throwIfAborted()
   parameters.set('api-version', '7.1')
   let response: Response
@@ -52,11 +52,12 @@ export async function azure(client: AzureSetup, path: string, parameters: URLSea
   signal.throwIfAborted()
   if (!response.ok) {
     if (response.status === 401) throw new AzureRequestError('Azure DevOps rejected this token. Update the connection in Customize.', 401)
-    if (response.status === 403) throw new AzureRequestError('Azure DevOps denied access. Check Code: Read token scope, project access, and organization policies.', 403)
-    if (response.status === 404) throw new AzureRequestError('Azure DevOps could not find this organization, project, or repository. Check its name and your access.', 404)
+    if (response.status === 403) throw new AzureRequestError('Azure DevOps denied access. Check Code: Read for repositories, Build: Read for pipelines, project access, and organization policies.', 403)
+    if (response.status === 404) throw new AzureRequestError('Azure DevOps could not find this organization, project, or item. Check its name and your access.', 404)
     if (response.status === 429) throw new AzureRequestError('Azure DevOps’s request limit was reached. Wait a little, then refresh.', 429)
     throw new AzureRequestError(`Azure DevOps could not complete the request (HTTP ${response.status}).`, response.status)
   }
+  onHeaders?.(response.headers)
   try {
     const value: unknown = await response.json()
     signal.throwIfAborted()

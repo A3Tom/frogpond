@@ -14,13 +14,14 @@ export function parseCatalog(value: unknown): Catalog {
     if (pkg.path !== `addons/${pkg.id}/` || !localPath(pkg.entry) || pkg.styles?.some(style => !localPath(style))) throw new Error(`Package ${pkg.id} has an invalid local path.`)
     if (pkg.kind === 'plugin') {
       if (!pkg.views || (!pkg.views.panel && !pkg.views.widget)) throw new Error(`Plugin ${pkg.id} has no display view.`)
-      if (pkg.icon !== undefined && pkg.icon !== 'repository' && pkg.icon !== 'links') throw new Error(`Plugin ${pkg.id} has an unsupported launcher icon.`)
+      if (pkg.icon !== undefined && pkg.icon !== 'repository' && pkg.icon !== 'links' && pkg.icon !== 'pipelines') throw new Error(`Plugin ${pkg.id} has an unsupported launcher icon.`)
       if (pkg.views.panel?.presentation !== undefined && pkg.views.panel.presentation !== 'drawer') throw new Error(`Plugin ${pkg.id} has an unsupported panel presentation.`)
       for (const kind of ['panel', 'widget'] as const) {
         const view = pkg.views[kind]
         if (view && (!Array.isArray(view.positions) || !view.positions.length || view.positions.some(side => !(kind === 'panel' ? ['left', 'right'] : ['left', 'right', 'clock']).includes(side)) || !Array.isArray(view.sizes) || !view.sizes.length || view.sizes.some(size => !(kind === 'panel' ? ['regular', 'wide'] : ['compact', 'regular']).includes(size)))) throw new Error(`Plugin ${pkg.id} has invalid view options.`)
       }
       if (pkg.requires && (!Array.isArray(pkg.requires) || pkg.requires.some(req => !req.sourceId || !req.capability))) throw new Error(`Plugin ${pkg.id} has invalid source requirements.`)
+      if (pkg.defaultConnections !== undefined && pkg.defaultConnections !== 'all') throw new Error(`Plugin ${pkg.id} has an unsupported default connection selection.`)
     } else if (pkg.kind === 'data-source') {
       if (!Array.isArray(pkg.capabilities) || !pkg.capabilities.length || pkg.capabilities.some(c => typeof c !== 'string') || !Array.isArray(pkg.fields)) throw new Error(`Source ${pkg.id} has invalid capabilities or fields.`)
       const keys = new Set<string>()

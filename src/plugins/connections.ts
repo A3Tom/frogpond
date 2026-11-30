@@ -116,8 +116,8 @@ export class ConnectionBroker {
       try { saved = readRecord<unknown>(key) } catch { continue /* Retain unreadable or newer records. */ }
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) continue
       const preferences = saved as Record<string, unknown>
-      if (preferences.version !== 1 || typeof preferences.enabled !== 'boolean' || typeof preferences.widget !== 'boolean' || !Array.isArray(preferences.connectionIds) || preferences.connectionIds.some(value => typeof value !== 'string')) continue
-      if (preferences.connectionIds.includes(id)) writeRecord(key, { ...preferences, connectionIds: preferences.connectionIds.filter(value => value !== id) })
+      if (preferences.version !== 1 || typeof preferences.enabled !== 'boolean' || typeof preferences.widget !== 'boolean' || (preferences.connectionMode !== undefined && preferences.connectionMode !== 'all' && preferences.connectionMode !== 'selected') || !Array.isArray(preferences.connectionIds) || preferences.connectionIds.some(value => typeof value !== 'string')) continue
+      if (preferences.connectionIds.includes(id)) writeRecord(key, { ...preferences, connectionMode: preferences.connectionMode ?? 'selected', connectionIds: preferences.connectionIds.filter(value => value !== id) })
     }
   }
   private async bounded<T>(id: string, revision: number, task: (signal: AbortSignal) => Promise<T>): Promise<T> {

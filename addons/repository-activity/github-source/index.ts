@@ -1,49 +1,13 @@
-import type { SourceInstance, SourceRequest } from '../../../src/plugins/sdk'
+import type { SourceInstance } from '../../../src/plugins/sdk'
 import { isRecord, validateActivityQuery } from '../shared/activity'
 import type { ActivityRepository, RepositoryActivity } from '../shared/activity'
+import { github, tokenFor } from './client'
+import { queryPipelines, configuredRepositories } from './pipelines'
 
-const API = 'https://api.github.com'
 const MAX_PAGES = 3
 const PAGE_SIZE = 100
 const LOGIN = /^[a-z\d](?:[a-z\d-]{0,38})$/i
 const REPOSITORY_NAME = /^[a-z\d_.-]+\/[a-z\d_.-]+$/i
-
-function tokenFor(request: SourceRequest): string {
-  const token = request.credentials.token?.trim()
-  if (!token || /[\r\n]/.test(token)) throw new Error('Enter a valid GitHub personal access token in Customize.')
-  return token
-}
-
-async function github(path: string, token: string, signal: AbortSignal): Promise<unknown> {
-  signal.throwIfAborted()
-  let response: Response
-  try {
-    response = await fetch(`${API}${path}`, {
-      signal,
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
-      credentials: 'omit',
-      redirect: 'error',
-    })
-  } catch {
-    signal.throwIfAborted()
-    throw new Error('GitHub could not be reached. Check your connection and Frogpond’s GitHub host permission.')
-  }
-  if (!response.ok) {
-    if (response.status === 401) throw new Error('GitHub rejected this token. Update the connection in Customize.')
-    if (response.status === 429 || response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub’s request limit was reached. Wait a little, then refresh.')
-    if (response.status === 403) throw new Error('GitHub denied access. Check the token’s repository access and any organization SSO requirements.')
-    if (response.status === 422) throw new Error('GitHub could not search this account’s commits. Try refreshing later.')
-    throw new Error(`GitHub could not complete the request (HTTP ${response.status}).`)
-  }
-  try {
-    const value: unknown = await response.json()
-    signal.throwIfAborted()
-    return value
-  } catch {
-    signal.throwIfAborted()
-    throw new Error('GitHub returned an unreadable response. Try refreshing.')
-  }
-}
 
 async function account(token: string, signal: AbortSignal): Promise<string> {
   const user = await github('/user', token, signal)
@@ -72,9 +36,11 @@ function repositoryFromCommit(value: unknown): ActivityRepository {
 export function createSource(): SourceInstance {
   return {
     async connect(request) {
+      configuredRepositories(request.config.pipelineRepositories)
       await account(tokenFor(request), request.signal)
     },
     async query(request) {
+      if (request.capability === 'pipelines') return queryPipelines(request)
       validateActivityQuery(request.capability, request.params)
       const token = tokenFor(request)
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8_500)])

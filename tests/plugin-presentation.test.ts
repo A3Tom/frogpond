@@ -30,6 +30,7 @@ describe('plugin launchers and drawers', () => {
   it('keeps old packages compatible and rejects unsupported icon/presentation declarations', () => {
     expect(parseCatalog({ version: 1, packages: [plugin] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'links' }] }).packages).toHaveLength(1)
+    expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'pipelines' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: undefined, views: { panel: { sizes: ['regular'], positions: ['left'] } } }] }).packages).toHaveLength(1)
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'arbitrary-markup' }] })).toThrow('launcher icon')
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { ...plugin.views.panel, presentation: 'arbitrary' } } }] })).toThrow('panel presentation')
@@ -40,6 +41,11 @@ describe('plugin launchers and drawers', () => {
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, views }] }).packages).toHaveLength(1)
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { sizes: ['regular'], positions: ['clock'] } } }] })).toThrow('view options')
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { widget: { sizes: ['compact'], positions: ['center'] } } }] })).toThrow('view options')
+  })
+
+  it('accepts the all-connections default and rejects unsupported selection modes', () => {
+    expect(parseCatalog({ version: 1, packages: [{ ...plugin, defaultConnections: 'all' }] }).packages).toHaveLength(1)
+    expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, defaultConnections: 'selected' }] })).toThrow('default connection selection')
   })
 
   it('moves a widget between the clock group and side column, preserves placement, and honours visibility', async () => {
@@ -87,6 +93,7 @@ describe('plugin launchers and drawers', () => {
   it.each([
     ['Repositories', 'repository'],
     ['Links', 'links'],
+    ['Pipelines', 'pipelines'],
   ] as const)('toggles the accessible %s icon drawer and restores focus after Escape', async (name, icon) => {
     modules.loadCatalog.mockResolvedValue({ version: 1, packages: [{ ...plugin, name, icon }] })
     app = mount(App, { attachTo: document.body })

@@ -3,6 +3,8 @@ import { isRecord, validateActivityQuery } from '../shared/activity'
 import type { ActivityRepository, RepositoryActivity } from '../shared/activity'
 import { azure, AzureRequestError, setup } from './client'
 import type { AzureSetup } from './client'
+import { validatePipelineQuery } from '../shared/pipelines'
+import { pipelineCatalog, pipelineDetails } from './pipelines'
 
 const GUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i
 const MAX_REPOSITORIES = 200
@@ -63,9 +65,28 @@ async function lastCommit(client: AzureSetup, item: ActivityRepository, signal: 
 export function createSource(): SourceInstance {
   return {
     async connect(request) {
-      await repositories(setup(request), request.signal)
+      const client = setup(request)
+      try { await repositories(client, request.signal) }
+      catch (error) {
+        if (!(error instanceof AzureRequestError) || error.status !== 403) throw error
+        // A pipelines-only token need not have Code access; old repository-only
+        // tokens still validate through the original repository request.
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(QUERY_BUDGET_MS)])
+        try { await pipelineCatalog(client, signal, request.signal) }
+        catch (pipelineError) {
+          request.signal.throwIfAborted()
+          const detail = pipelineError instanceof Error ? pipelineError.message : 'Check project access in Customize.'
+          throw new Error(`Azure DevOps could not validate access. Repositories need Code: Read; pipelines need Build: Read. ${detail}`)
+        }
+      }
     },
     async query(request) {
+      if (request.capability === 'pipelines') {
+        const query = validatePipelineQuery(request.capability, request.params)
+        const client = setup(request)
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(QUERY_BUDGET_MS)])
+        return query.kind === 'catalog' ? pipelineCatalog(client, signal, request.signal) : pipelineDetails(client, query, request, signal)
+      }
       validateActivityQuery(request.capability, request.params)
       const client = setup(request)
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(QUERY_BUDGET_MS)])

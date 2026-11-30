@@ -77,7 +77,7 @@ describe('Azure DevOps source', () => {
     connection.config.project = '../project'
     await expect(createSource().connect(connection)).rejects.toThrow('project name or ID')
     await expect(createSource().connect(request('first', 'bad\nsecret'))).rejects.toThrow('valid Azure DevOps personal access token')
-    await expect(createSource().query({ ...query(), capability: 'pipelines' })).rejects.toThrow('does not support')
+    await expect(createSource().query({ ...query(), capability: 'unknown' })).rejects.toThrow('does not support')
     await expect(createSource().query({ ...query(), params: { token: 'secret' } })).rejects.toThrow('empty parameter')
     expect(fetch).not.toHaveBeenCalled()
   })

@@ -158,7 +158,7 @@ describe('shared connections', () => {
     expect(first.get(id)).toBeNull()
     expect(localStorage.getItem(PREFIX + `credentials.${id}`)).toBeNull()
     expect(recordKeys(`cache.${id}.`)).toEqual([])
-    expect(readRecord('preferences.demo.items')).toEqual({ ...preferences, connectionIds: [other] })
+    expect(readRecord('preferences.demo.items')).toEqual({ ...preferences, connectionMode: 'selected', connectionIds: [other] })
     expect(localStorage.getItem(PREFIX + 'preferences.unknown')).toBe(unknownBefore)
     expect(readRecord('plugin.demo.items')).toEqual({ filter: 'keep' })
     expect(first.get(other)?.connected).toBe(true)

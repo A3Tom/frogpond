@@ -5,7 +5,7 @@ import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
-const packages = ['github-source', 'local-source', 'azure-source', 'plugin']
+const packages = ['github-source', 'local-source', 'azure-source', 'plugin', 'pipelines-plugin']
 const requested = process.argv.slice(2)
 for (const name of requested) if (!packages.includes(name)) throw new Error(`Unknown repository package: ${name}`)
 for (const name of requested.length ? requested : packages) {

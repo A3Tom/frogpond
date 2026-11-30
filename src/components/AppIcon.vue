@@ -19,6 +19,7 @@ const paths: Record<string, string> = {
   info: 'M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   repository: 'M4 4a2 2 0 0 1 2-2h14v20H6a2 2 0 0 1-2-2V4Zm0 14a2 2 0 0 1 2-2h14M8 6h8M8 10h5',
   links: 'M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2',
+  pipelines: 'M3 9h6v6H3V9Zm12-6h6v6h-6V3Zm0 12h6v6h-6v-6ZM9 12h3M12 6v12M12 6h3M12 18h3',
 }
 </script>
 

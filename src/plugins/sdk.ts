@@ -24,13 +24,15 @@ interface PackageBase {
 export interface PluginMetadata extends PackageBase {
   kind: 'plugin'
   /** A host-rendered icon replaces the launcher's visible name. */
-  icon?: 'repository' | 'links'
+  icon?: 'repository' | 'links' | 'pipelines'
   views: {
     panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' }
     widget?: { sizes: WidgetSize[]; positions: WidgetPosition[] }
     settings?: boolean
   }
   requires?: { sourceId: string; capability: string }[]
+  /** Use all compatible connections by default, including connections added later. */
+  defaultConnections?: 'all'
 }
 export interface SourceMetadata extends PackageBase {
   kind: 'data-source'
@@ -53,6 +55,8 @@ export interface PluginPreferences {
   panelSize: PanelSize
   widgetSize: WidgetSize
   connectionIds: string[]
+  /** Explicit selection overrides a plugin's all-connections default. */
+  connectionMode?: 'all' | 'selected'
 }
 export interface Connection {
   version: 1
