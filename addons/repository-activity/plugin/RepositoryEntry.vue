@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { safeRemoteUrl, type ActivityRepository } from '../shared/activity'
+import { safeRemoteUrl, type ActivityKind, type ActivityRepository } from '../shared/activity'
 
 const props = defineProps<{
   repository: ActivityRepository
-  kind: 'local' | 'github'
+  kind: ActivityKind
   connectionName: string
   observedAt: number
   favourite: boolean
@@ -32,7 +32,9 @@ const editor = computed(() => {
   if (props.kind !== 'local' || !path) return null
   // VS Code's project URL uses an absolute path and a trailing slash. Encode
   // each segment so names containing spaces, #, ?, or % stay part of the path.
-  const absolute = path.startsWith('/') ? path : /^[a-z]:[\\/]/i.test(path) ? `/${path.replaceAll('\\', '/')}` : null
+  const absolute = path.startsWith('/') ? path
+    : /^[a-z]:[\\/]/i.test(path) ? `/${path.replaceAll('\\', '/')}`
+    : /^\\\\(?![?.][\\/])[^\\/]+[\\/][^\\/]+/.test(path) ? path.replaceAll('\\', '/') : null
   if (!absolute) return null
   try {
     // Request a new window for unopened projects. VS Code first checks whether

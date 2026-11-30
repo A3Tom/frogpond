@@ -36,7 +36,7 @@ export async function verifyExtension(directory = defaultDist) {
   assert(!/unsafe-eval|unsafe-inline|https?:/i.test(manifest.content_security_policy.extension_pages), 'Unsafe script policy')
   assert.deepEqual(manifest.permissions, ['nativeMessaging'], 'Keep required browser API access limited to the local repository helper')
   assert.deepEqual(manifest.optional_permissions, ['history', 'favicon'], 'Only curated link page details need optional browser API access')
-  assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*'], 'Keep service access limited to the GitHub API')
+  assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*', 'https://dev.azure.com/*'], 'Keep service access limited to the GitHub and Azure DevOps APIs')
 
   for (const size of ['16', '32', '48', '128']) {
     const icon = await readFile(await localAsset(manifest.icons?.[size]))

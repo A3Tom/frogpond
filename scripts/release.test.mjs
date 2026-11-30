@@ -130,6 +130,17 @@ test('the verifier accepts an explicit artifact directory and rejects assets esc
   await assert.rejects(verifyExtension(target), /Asset escapes dist/)
 })
 
+test('the verifier allows the Azure DevOps API and rejects broader service host access', async t => {
+  const directory = await temporaryDirectory(t)
+  const target = await extensionAt(path.join(directory, 'release'))
+  const result = await verifyExtension(target)
+  assert(result.manifest.host_permissions.includes('https://dev.azure.com/*'))
+
+  const manifest = { ...result.manifest, host_permissions: ['https://*/*'] }
+  await writeFile(path.join(target, 'manifest.json'), JSON.stringify(manifest))
+  await assert.rejects(verifyExtension(target), /Keep service access limited/)
+})
+
 test('ZIP packaging is reproducible, keeps the manifest at root and preserves file contents', async t => {
   const directory = await temporaryDirectory(t)
   const target = await extensionAt(path.join(directory, 'release'))

@@ -84,6 +84,9 @@ describe('compact repository entry', () => {
     ['/data/My project #1?/café%folder', 'vscode://file/data/My%20project%20%231%3F/caf%C3%A9%25folder/?windowId=_blank'],
     ['/data/project/', 'vscode://file/data/project/?windowId=_blank'],
     ['C:\\Projects\\My repo', 'vscode://file/C%3A/Projects/My%20repo/?windowId=_blank'],
+    ['D:/Projects/café #1', 'vscode://file/D%3A/Projects/caf%C3%A9%20%231/?windowId=_blank'],
+    ['\\\\server\\Shared projects\\My repo', 'vscode://file//server/Shared%20projects/My%20repo/?windowId=_blank'],
+    ['\\\\server.example.test\\Projects\\My repo', 'vscode://file//server.example.test/Projects/My%20repo/?windowId=_blank'],
   ])('encodes the project directory %s without treating its names as URL syntax', (localPath, expected) => {
     const view = open({ localPath })
     expect(view.get('a.ra-entry-icon').attributes('href')).toBe(expected)
@@ -92,7 +95,7 @@ describe('compact repository entry', () => {
     view.unmount()
   })
 
-  it.each([null, '', 'relative/project', 'javascript:alert(1)', '/invalid\ud800'])('keeps the folder decorative when there is no valid absolute local path: %s', localPath => {
+  it.each([null, '', 'relative/project', 'C:relative\\project', '\\\\server', '\\\\?\\C:\\project', 'javascript:alert(1)', '/invalid\ud800'])('keeps the folder decorative when there is no valid absolute local path: %s', localPath => {
     const view = open({ localPath })
     expect(view.find('a.ra-entry-icon').exists()).toBe(false)
     expect(view.get('.ra-entry-icon').attributes('aria-hidden')).toBe('true')

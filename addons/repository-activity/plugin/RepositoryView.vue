@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import type { Json, PluginContext, QueryResult, SafeConnection, ViewContext } from '../../../src/plugins/sdk'
-import { parseRepositoryActivity, type ActivityRepository, type RepositoryActivity } from '../shared/activity'
+import { isActivitySourceId, parseRepositoryActivity, repositorySourceKinds, type ActivityKind, type ActivityRepository, type ActivitySourceId, type RepositoryActivity } from '../shared/activity'
 import RepositoryEntry from './RepositoryEntry.vue'
 import { favouriteKey, moveFavourite, readPreferences, type Favourite, type RepositoryPreferences, type RepositorySection } from './favourites'
 
 const props = defineProps<{ context: PluginContext; view: ViewContext }>()
-type Kind = 'local' | 'github'
-type Filter = 'all' | Kind
+type Filter = 'all' | ActivityKind
+type RepositoryConnection = SafeConnection & { sourceId: ActivitySourceId }
 interface ConnectionState {
   loading: boolean
   result?: QueryResult
@@ -17,12 +17,15 @@ interface ConnectionState {
 interface RepositoryRow {
   key: string
   repository: ActivityRepository
-  connection: SafeConnection
-  kind: Kind
+  connection: RepositoryConnection
+  kind: ActivityKind
   stale: boolean
 }
 
-const connections = ref(props.context.connections.list())
+function selectedConnections(): RepositoryConnection[] {
+  return props.context.connections.list().filter((connection): connection is RepositoryConnection => isActivitySourceId(connection.sourceId))
+}
+const connections = ref(selectedConnections())
 const states = ref<Record<string, ConnectionState>>({})
 const filter = ref<Filter>('all')
 const search = ref('')
@@ -40,16 +43,18 @@ const recentToggle = ref<HTMLButtonElement>()
 const favouritesBody = ref<HTMLElement>()
 const recentBody = ref<HTMLElement>()
 const sectionId = useId()
-const filters: { value: Filter; label: string }[] = [
+const sourceFilters: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'local', label: 'Local' },
   { value: 'github', label: 'GitHub' },
+  { value: 'azure', label: 'Azure DevOps' },
 ]
+const filters = computed(() => sourceFilters.filter(option => option.value === 'all' || connections.value.some(connection => connectionKind(connection) === option.value)))
 let generation = 0
 let controller: AbortController | undefined
 
-function connectionKind(connection: SafeConnection): Kind {
-  return connection.sourceId === 'local.repositories' ? 'local' : 'github'
+function connectionKind(connection: RepositoryConnection): ActivityKind {
+  return repositorySourceKinds[connection.sourceId]
 }
 const connected = computed(() => connections.value.filter(connection => connection.status === 'connected'))
 const loading = computed(() => Object.values(states.value).some(state => state.loading))
@@ -149,7 +154,7 @@ async function toggleFavourite(row: RepositoryRow) {
   const saved = saveFavourites(current => current.some(item => favouriteKey(item.connectionId, item.repository.id) === row.key)
     ? current.filter(item => favouriteKey(item.connectionId, item.repository.id) !== row.key)
     : [...current, {
-      connectionId: row.connection.id, sourceId: row.kind === 'local' ? 'local.repositories' : 'github.repositories',
+      connectionId: row.connection.id, sourceId: row.connection.sourceId,
       connectionRevision: row.connection.revision, repository: row.repository,
     }])
   if (!saved) return
@@ -209,7 +214,7 @@ function drop(event: DragEvent, target: RepositoryRow) {
   endDrag()
 }
 
-function acceptResult(connection: SafeConnection, result: QueryResult) {
+function acceptResult(connection: RepositoryConnection, result: QueryResult) {
   const previous = states.value[connection.id]
   let activity = previous?.activity
   let error = result.error
@@ -258,13 +263,14 @@ async function load(refresh = false) {
 }
 
 const unsubscribe = props.context.connections.subscribe(() => {
-  const next = props.context.connections.list()
+  const next = selectedConnections()
   for (const id of Object.keys(states.value)) {
     const current = connections.value.find(connection => connection.id === id)
     const replacement = next.find(connection => connection.id === id)
-    if (!replacement || replacement.status !== 'connected' || current?.revision !== replacement.revision) delete states.value[id]
+    if (!replacement || replacement.status !== 'connected' || current?.revision !== replacement.revision || current?.sourceId !== replacement.sourceId) delete states.value[id]
   }
   connections.value = next
+  if (filter.value !== 'all' && !next.some(connection => connectionKind(connection) === filter.value)) filter.value = 'all'
   void load()
 })
 onBeforeUnmount(() => { controller?.abort(); unsubscribe(); unsubscribeStorage() })
@@ -295,7 +301,7 @@ void load()
     <div v-if="!connections.length" class="ra-empty">
       <svg class="ra-empty-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M8 5h11a1 1 0 0 1 1 1v14H8a4 4 0 0 1-4-4V6a3 3 0 0 1 3-3h1v13H7a3 3 0 0 0 0 6h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><path d="M12 9h4m-4 4h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
       <h3>Your projects, close at hand</h3>
-      <p>Create a GitHub or Local repositories connection in Customize, then select it for Repositories. Either connection works on its own.</p>
+      <p>Create a Local repositories, GitHub repositories, or Azure DevOps connection in Customize, then select it for Repositories. Each source works on its own.</p>
     </div>
 
     <template v-else>
@@ -341,9 +347,17 @@ void load()
             </li>
           </ol>
           <p v-else-if="!hasVisibleLoading && hasVisibleData" class="ra-section-note fp-muted">{{ search.trim() ? 'No matching repositories.' : favouriteRows.length ? 'All repositories in this view are in favourites.' : 'No recent activity in this view.' }}</p>
-          <p v-else-if="!visibleConnections.length" class="ra-section-note fp-muted">Create and select a {{ filter === 'local' ? 'Local repositories' : 'GitHub' }} connection in Customize.</p>
         </div>
       </section>
+
+      <details v-if="visibleConnections.some(connection => states[connection.id]?.activity?.notices.length)" class="ra-notices">
+        <summary>About this activity</summary>
+        <ul>
+          <template v-for="connection in visibleConnections" :key="connection.id">
+            <li v-for="(notice, index) in states[connection.id]?.activity?.notices ?? []" :key="`${connection.id}-${index}`"><span>{{ connection.name }}:</span> {{ notice }}</li>
+          </template>
+        </ul>
+      </details>
     </template>
   </div>
 </template>
@@ -351,7 +365,7 @@ void load()
 <style>
 [data-plugin="repository.activity"] .ra-content { gap: 14px; }
 [data-plugin="repository.activity"] .ra-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-[data-plugin="repository.activity"] .ra-filters { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--fp-line, var(--line)); border-radius: 10px; background: #0002; }
+[data-plugin="repository.activity"] .ra-filters { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--fp-line, var(--line)); border-radius: 10px; background: #0002; }
 [data-plugin="repository.activity"] .ra-filters button { padding: 6px 13px; border: 0; border-radius: 7px; color: var(--fp-muted, var(--muted)); font-size: 12px; font-weight: 500; background: transparent; transition: color .15s, background .15s; }
 [data-plugin="repository.activity"] .ra-filters button[aria-pressed="true"] { background: #ffffff14; color: inherit; box-shadow: 0 1px 5px #0001; }
 [data-plugin="repository.activity"] .ra-filters button:hover { color: white; }

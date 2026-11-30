@@ -12,6 +12,7 @@ import { verifyExtension } from './verify-extension.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 // Keep this list explicit: releases never discover packages in the private store.
 const bundledPackages = [
+  { id: 'azure.devops', directory: 'addons/repository-activity/dist/azure-source' },
   { id: 'curated.links', directory: 'addons/curated-links/dist' },
   { id: 'github.repositories', directory: 'addons/repository-activity/dist/github-source' },
   { id: 'local.repositories', directory: 'addons/repository-activity/dist/local-source' },

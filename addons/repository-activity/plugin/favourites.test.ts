@@ -27,6 +27,18 @@ describe('repository favourites preferences', () => {
     expect(parsed.favourites[0]!.repository.name).toBe('project')
   })
 
+  it('reads Azure snapshots alongside existing version-one Local and GitHub favourites', () => {
+    const local = favourite('disk')
+    const github: Favourite = { ...favourite('personal'), sourceId: 'github.repositories' }
+    const azure: Favourite = {
+      ...favourite('work'), sourceId: 'azure.devops',
+      repository: { ...favourite('work').repository, localPath: null, remoteUrl: 'https://dev.azure.com/team/project/_git/repo' },
+    }
+    const saved = { version: 1, favourites: [local, github, azure] }
+    expect(readPreferences(saved)).toEqual(saved)
+    expect(readPreferences(saved).favourites[2]!.repository).not.toBe(azure.repository)
+  })
+
   it('keeps older preferences expanded by default and detaches saved section states', () => {
     expect(readPreferences({ version: 1, favourites: [] }).collapsed).toBeUndefined()
     const saved = { version: 1, favourites: [favourite('work')], collapsed: { favourites: true, recent: false } }

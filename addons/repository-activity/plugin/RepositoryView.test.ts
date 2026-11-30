@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Json, PluginContext, QueryResult, SafeConnection, ViewContext } from '../../../src/plugins/sdk'
-import type { RepositoryActivity } from '../shared/activity'
+import type { ActivityKind, RepositoryActivity } from '../shared/activity'
 import RepositoryView from './RepositoryView.vue'
 import { readPreferences } from './favourites'
 
@@ -13,10 +13,10 @@ function connection(id: string, sourceId: string, name = id): SafeConnection {
   return { id, sourceId, name, revision: 1, status: 'connected' }
 }
 
-function activity(kind: 'github' | 'local', name: string, date = '2026-11-28T12:00:00Z'): RepositoryActivity {
+function activity(kind: ActivityKind, name: string, date = '2026-11-28T12:00:00Z'): RepositoryActivity {
   return {
     version: 1, kind, scannedAt: '2026-11-28T13:00:00Z', notices: [],
-    repositories: [{ id: 'same-repository-id', name, fullName: `tom/${name}`, remoteUrl: `https://github.com/tom/${name}`, localPath: kind === 'local' ? `/projects/${name}` : null, lastActivityAt: date, lastCommitAt: date, branch: kind === 'local' ? 'main' : null, dirty: kind === 'local' ? true : null }],
+    repositories: [{ id: 'same-repository-id', name, fullName: `tom/${name}`, remoteUrl: kind === 'azure' ? `https://dev.azure.com/team/project/_git/${name}` : `https://github.com/tom/${name}`, localPath: kind === 'local' ? `/projects/${name}` : null, lastActivityAt: date, lastCommitAt: date, branch: kind === 'local' ? 'main' : null, dirty: kind === 'local' ? true : null }],
   }
 }
 
@@ -67,6 +67,93 @@ function names(view: VueWrapper, selector: string): string[] {
 }
 
 describe('repository drawer consumer', () => {
+  it('only offers source filters for selected connections and resets a removed source filter', async () => {
+    const disk = connection('disk', 'local.repositories')
+    const azure = connection('azure', 'azure.devops')
+    const anotherAzure: SafeConnection = { ...connection('other-azure', 'azure.devops'), status: 'disconnected' }
+    const state = setup([disk])
+    state.query.mockImplementation(async id => result(id, activity(id === 'disk' ? 'local' : 'azure', id)))
+    const view = state.open()
+    const filters = () => view.findAll('.ra-filters button')
+    await flushPromises()
+    expect(filters().map(button => button.text())).toEqual(['All', 'Local'])
+
+    state.update([disk, azure, anotherAzure])
+    await flushPromises()
+    expect(filters().map(button => button.text())).toEqual(['All', 'Local', 'Azure DevOps'])
+    await filters()[2]!.trigger('click')
+    expect(names(view, '.ra-recent')).toEqual(['azure'])
+
+    state.update([disk, anotherAzure])
+    await flushPromises()
+    expect(filters()[2]!.attributes('aria-pressed')).toBe('true')
+    expect(view.text()).toContain('Reconnect in Customize')
+    expect(names(view, '.ra-recent')).toEqual([])
+
+    state.update([disk])
+    await flushPromises()
+    expect(filters().map(button => button.text())).toEqual(['All', 'Local'])
+    expect(filters()[0]!.attributes('aria-pressed')).toBe('true')
+    expect(names(view, '.ra-recent')).toEqual(['disk'])
+  })
+
+  it('keeps unavailable configured sources visible without treating unknown sources as GitHub', async () => {
+    const unavailable: SafeConnection = { ...connection('work', 'azure.devops'), status: 'unavailable' }
+    const state = setup([unavailable, connection('unknown', 'future.source')])
+    const view = state.open()
+    await flushPromises()
+    expect(view.findAll('.ra-filters button').map(button => button.text())).toEqual(['All', 'Azure DevOps'])
+    expect(view.text()).toContain('The data source is unavailable')
+    expect(view.text()).not.toContain('unknown')
+    expect(state.query).not.toHaveBeenCalled()
+
+    state.update([connection('unknown', 'future.source')])
+    await flushPromises()
+    expect(view.findAll('.ra-filters button').map(button => button.text())).toEqual(['All'])
+    expect(view.text()).toContain('Create a Local repositories, GitHub repositories, or Azure DevOps connection')
+    expect(state.query).not.toHaveBeenCalled()
+  })
+
+  it('keeps Azure favourites and snapshots under the Azure source identity', async () => {
+    const azure = connection('work', 'azure.devops')
+    const github = connection('personal', 'github.repositories')
+    const azureActivity = activity('azure', 'azure-project')
+    const state = setup([azure, github])
+    state.query.mockImplementation(async id => result(id, id === 'work' ? azureActivity : activity('github', 'github-project')))
+    let view = state.open()
+    await flushPromises()
+    expect(view.get('[aria-label="Open azure-project on Azure DevOps"]').attributes('href')).toBe('https://dev.azure.com/team/project/_git/azure-project')
+    await view.get('[aria-label="Favourite azure-project"]').trigger('click')
+    expect(readPreferences(state.saved()).favourites[0]).toMatchObject({ connectionId: 'work', sourceId: 'azure.devops', connectionRevision: 1 })
+    expect(names(view, '.ra-favourites')).toEqual(['azure-project'])
+    expect(names(view, '.ra-recent')).toEqual(['github-project'])
+
+    view.unmount()
+    state.query.mockImplementation(async id => result(id, id === 'work' ? { ...azureActivity, repositories: [] } : activity('github', 'github-project')))
+    view = state.open()
+    await flushPromises()
+    await view.findAll('.ra-filters button').find(button => button.text() === 'Azure DevOps')!.trigger('click')
+    expect(names(view, '.ra-favourites')).toEqual(['azure-project'])
+    expect(view.get('.ra-favourites .ra-stale').text()).toBe('Saved activity')
+    expect(names(view, '.ra-recent')).toEqual([])
+    await view.get('[aria-label="Unfavourite azure-project"]').trigger('click')
+    expect(readPreferences(state.saved()).favourites).toEqual([])
+  })
+
+  it('rejects activity from a different source and shows notices for the visible source', async () => {
+    const state = setup([connection('disk', 'local.repositories'), connection('work', 'azure.devops')])
+    const azureActivity = { ...activity('azure', 'azure-project'), notices: ['Some commit dates could not be read.'] }
+    state.query.mockImplementation(async id => result(id, id === 'work' ? azureActivity : activity('github', 'wrong-source')))
+    const view = state.open()
+    await flushPromises()
+    expect(names(view, '.ra-recent')).toEqual(['azure-project'])
+    expect(view.text()).toContain('unsupported repository data format')
+    expect(view.get('.ra-notices').text()).toContain('work: Some commit dates could not be read.')
+    await view.findAll('.ra-filters button').find(button => button.text() === 'Local')!.trigger('click')
+    expect(view.find('.ra-notices').exists()).toBe(false)
+    expect(state.view.reportError).not.toHaveBeenCalled()
+  })
+
   it('sorts multiple connections without merging repository IDs and filters locally', async () => {
     const state = setup([
       connection('work', 'github.repositories', 'Work account'),

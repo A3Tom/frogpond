@@ -1,8 +1,8 @@
-import { isRecord, isRepositoryActivity, type ActivityRepository } from '../shared/activity'
+import { isActivitySourceId, isRecord, isRepositoryActivity, repositorySourceKinds, type ActivityRepository, type ActivitySourceId } from '../shared/activity'
 
 export type Favourite = {
   connectionId: string
-  sourceId: 'local.repositories' | 'github.repositories'
+  sourceId: ActivitySourceId
   connectionRevision: number
   repository: ActivityRepository
 }
@@ -33,14 +33,14 @@ export function readPreferences(value: unknown): RepositoryPreferences {
   const keys = new Set<string>()
   const favourites = value.favourites.map((item: unknown): Favourite => {
     if (!isRecord(item) || typeof item.connectionId !== 'string' || !item.connectionId ||
-        item.sourceId !== 'local.repositories' && item.sourceId !== 'github.repositories' ||
+        !isActivitySourceId(item.sourceId) ||
         typeof item.connectionRevision !== 'number' || !Number.isSafeInteger(item.connectionRevision) || item.connectionRevision < 0) {
       throw new Error(unsupported)
     }
     // Reuse the source contract so persisted snapshots receive the same URL/date checks.
     const snapshot = {
       version: 1,
-      kind: item.sourceId === 'local.repositories' ? 'local' : 'github',
+      kind: repositorySourceKinds[item.sourceId],
       scannedAt: '2000-01-01T00:00:00Z',
       notices: [],
       repositories: [item.repository],

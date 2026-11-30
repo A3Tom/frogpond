@@ -16,6 +16,7 @@
   },
   "requires": [
     { "sourceId": "github.repositories", "capability": "repository-activity" },
-    { "sourceId": "local.repositories", "capability": "repository-activity" }
+    { "sourceId": "local.repositories", "capability": "repository-activity" },
+    { "sourceId": "azure.devops", "capability": "repository-activity" }
   ]
 }

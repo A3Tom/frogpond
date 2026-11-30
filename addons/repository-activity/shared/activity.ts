@@ -1,5 +1,16 @@
 /** Plain-JSON contract shared by the separately compiled sources and repository view. */
-export type ActivityKind = 'github' | 'local'
+export type ActivityKind = 'github' | 'local' | 'azure'
+
+export const repositorySourceKinds = {
+  'local.repositories': 'local',
+  'github.repositories': 'github',
+  'azure.devops': 'azure',
+} as const
+export type ActivitySourceId = keyof typeof repositorySourceKinds
+
+export function isActivitySourceId(value: unknown): value is ActivitySourceId {
+  return typeof value === 'string' && Object.hasOwn(repositorySourceKinds, value)
+}
 
 export type ActivityRepository = {
   id: string
@@ -57,7 +68,7 @@ function isRepository(value: unknown): value is ActivityRepository {
 }
 
 export function isRepositoryActivity(value: unknown): value is RepositoryActivity {
-  if (!isRecord(value) || value.version !== 1 || value.kind !== 'github' && value.kind !== 'local') return false
+  if (!isRecord(value) || value.version !== 1 || value.kind !== 'github' && value.kind !== 'local' && value.kind !== 'azure') return false
   if (!isDate(value.scannedAt) || !Array.isArray(value.notices) || !value.notices.every(item => typeof item === 'string')) return false
   if (!Array.isArray(value.repositories) || !value.repositories.every(isRepository)) return false
   const ids = value.repositories.map(repository => repository.id)

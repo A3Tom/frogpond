@@ -95,6 +95,22 @@ function nativePort() {
 }
 
 describe('local repository source', () => {
+  it.each(['C:\\Users\\Me\\My repositories', 'D:/Projects', '\\\\server\\Repositories'])('passes the Windows repositories root %s unchanged to the helper', async root => {
+    const port = nativePort()
+    vi.stubGlobal('chrome', { runtime: { connectNative: () => port } })
+    const pending = localSource().connect({ config: { root }, credentials: {}, signal: new AbortController().signal })
+    expect(port.postMessage).toHaveBeenCalledWith({ version: 1, action: 'scan', root })
+    const windowsActivity = { ...activity, repositories: [{ ...activity.repositories[0], id: `${root}\\project`, localPath: `${root}\\project`, fullName: 'personal\\project' }] }
+    port.emit(windowsActivity)
+    await expect(pending).resolves.toBeUndefined()
+    expect(port.disconnect).toHaveBeenCalledOnce()
+    expect(port.listenerCount()).toBe(0)
+  })
+
+  it.each(['C:repositories', '\\repositories'])('rejects a Windows path without an absolute drive or share: %s', async root => {
+    await expect(localSource().connect({ config: { root }, credentials: {}, signal: new AbortController().signal })).rejects.toThrow('absolute path')
+  })
+
   it.each([
     ['Specified native messaging host not found.', 'not registered where this browser looks'],
     ['Access to the specified native messaging host is forbidden.', 'extension ID is not allowed'],

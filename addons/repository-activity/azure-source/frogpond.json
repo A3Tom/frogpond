@@ -1,0 +1,14 @@
+{
+  "id": "azure.devops",
+  "kind": "data-source",
+  "name": "Azure DevOps",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "capabilities": ["repository-activity"],
+  "fields": [
+    { "key": "organization", "label": "Organization name or https://dev.azure.com/organization", "type": "text", "required": true },
+    { "key": "project", "label": "Project name or ID (optional; blank includes all accessible projects)", "type": "text" },
+    { "key": "token", "label": "Organization-scoped personal access token — Code: Read", "type": "secret", "required": true }
+  ]
+}
