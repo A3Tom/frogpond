@@ -50,7 +50,13 @@ test('scans nested roots, tracks local changes and excludes ignored files and sy
   await utimes(path.join(project, 'new.txt'), newDate, newDate)
   await mkdir(path.join(project, 'ignored'))
   await writeFile(path.join(project, 'ignored', 'noise'), 'noise')
-  await symlink(path.join(project, 'ignored', 'noise'), path.join(project, 'linked-file'))
+  try { await symlink(path.join(project, 'ignored', 'noise'), path.join(project, 'linked-file')) }
+  catch (error) {
+    // Windows file symlinks need Developer Mode or an elevated process. Keep
+    // scanning coverage available without requiring either from contributors.
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+    t.diagnostic('File symlink coverage needs Windows Developer Mode; directory junction coverage remains enabled.')
+  }
   const result = await scanRepositories(root)
   assert.equal(result.repositories.length, 1)
   const row = result.repositories[0]
@@ -92,7 +98,7 @@ test('does not inspect tracked files through a directory replaced by a symlink',
   await utimes(path.join(project, 'keep.txt'), expected, expected)
   await rm(path.join(project, 'src'), { recursive: true })
   await writeFile(path.join(outside, 'file.txt'), 'outside')
-  await symlink(outside, path.join(project, 'src'), 'dir')
+  await symlink(outside, path.join(project, 'src'), process.platform === 'win32' ? 'junction' : 'dir')
   const result = await scanRepositories(root)
   assert.equal(result.repositories[0].lastActivityAt, expected.toISOString())
 })
@@ -169,6 +175,6 @@ test('registration artifacts use explicit browser ID and installed Node without 
   assert.equal(manifest.name, 'com.frogpond.repositories')
   assert.equal(manifest.path, result.launcher)
   assert.ok((await readFile(result.launcher, 'utf8')).includes(process.execPath))
-  assert.equal(registrationDirectory('edge', 'linux', '/tmp/user'), '/tmp/user/.config/microsoft-edge/NativeMessagingHosts')
+  assert.equal(registrationDirectory('edge', 'linux', '/tmp/user'), path.join('/tmp/user', '.config/microsoft-edge', 'NativeMessagingHosts'))
   await assert.rejects(install({ browser: 'edge', extensionId: 'invalid', output }), /extension ID/)
 })

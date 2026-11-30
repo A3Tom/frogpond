@@ -14,8 +14,9 @@ async function temporary(t) {
 }
 const extensionId = 'a'.repeat(32)
 const flatpakOptions = { browser: 'chrome', extensionId, flatpak: 'com.google.Chrome' }
+const linuxOnly = { skip: process.platform !== 'linux' && 'Flatpak registration and D-Bus integration apply only to Linux.' }
 
-test('Flatpak registration confines browser access to one read-only service and preserves explicit origins', async t => {
+test('Flatpak registration confines browser access to one read-only service and preserves explicit origins', linuxOnly, async t => {
   const output = await temporary(t)
   const result = await install({ ...flatpakOptions, output })
   const manifest = JSON.parse(await readFile(result.manifest, 'utf8'))
@@ -37,7 +38,7 @@ test('Flatpak registration confines browser access to one read-only service and 
   assert.equal(config.nodeExecutable, process.execPath)
 })
 
-test('Flatpak registration retains unknown configuration and rejects mismatched platforms/apps', async t => {
+test('Flatpak registration retains unknown configuration and rejects mismatched platforms/apps', linuxOnly, async t => {
   const output = await temporary(t)
   const config = path.join(output, 'flatpak-bridge.json')
   await writeFile(config, '{"version":99,"private":"retained"}\n')
@@ -49,7 +50,7 @@ test('Flatpak registration retains unknown configuration and rejects mismatched 
   assert.ok(check.checks.some(message => message.includes('manifest')))
 })
 
-test('private D-Bus activation forwards concurrent native frames, rejects other origins and exits idle', { timeout: 25_000 }, async t => {
+test('private D-Bus activation forwards concurrent native frames, rejects other origins and exits idle', { ...linuxOnly, timeout: 25_000 }, async t => {
   const output = await temporary(t)
   const root = path.join(output, 'repositories')
   await mkdir(path.join(root, 'project'), { recursive: true })

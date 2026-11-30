@@ -17,13 +17,53 @@ const flatpakBrowsers = { 'com.google.Chrome': ['chrome', 'google-chrome'], 'org
 export function registrationDirectory(browser, platform = process.platform, userDirectory = os.homedir()) {
   const linux = { chrome: '.config/google-chrome', chromium: '.config/chromium', edge: '.config/microsoft-edge' }
   const mac = { chrome: 'Library/Application Support/Google/Chrome', chromium: 'Library/Application Support/Chromium', edge: 'Library/Application Support/Microsoft Edge' }
+  if (!Object.hasOwn(linux, browser)) throw new Error('Choose --browser chrome, chromium, or edge.')
+  // Windows discovers the manifest through the registry, so keep a separate
+  // manifest for each browser alongside the checkout's generated launchers.
+  if (platform === 'win32') return path.join(here, 'dist', browser)
   const browsers = platform === 'linux' ? linux : platform === 'darwin' ? mac : null
-  if (!browsers) throw new Error('Automatic native helper registration supports Linux and macOS. Windows registration is not implemented.')
-  if (!Object.hasOwn(browsers, browser)) throw new Error('Choose --browser chrome, chromium, or edge.')
+  if (!browsers) throw new Error('Automatic native helper registration supports Linux, macOS, and Windows.')
   return path.join(userDirectory, browsers[browser], 'NativeMessagingHosts')
 }
 
 function quoteShell(value) { return `'${value.replaceAll("'", "'\\''")}'` }
+export function windowsLauncher(nodeExecutable, hostScript) {
+  function quoteBatch(value) {
+    if (/["\r\n\0]/.test(value)) throw new Error('Helper installation paths cannot contain quotes or line breaks.')
+    return `"${value.replaceAll('%', '%%')}"`
+  }
+  // Keep stdout exclusively for the binary native-messaging protocol. Explicit
+  // UTF-8 handles non-ASCII checkout paths; delayed expansion would corrupt !.
+  return `@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\n${quoteBatch(nodeExecutable)} ${quoteBatch(hostScript)}\r\n`
+}
+export function windowsRegistryKey(browser) {
+  const browsers = { chrome: 'Google\\Chrome', chromium: 'Chromium', edge: 'Microsoft\\Edge' }
+  if (!Object.hasOwn(browsers, browser)) throw new Error('Choose --browser chrome, chromium, or edge.')
+  return `HKCU\\Software\\${browsers[browser]}\\NativeMessagingHosts\\${hostName}`
+}
+const registryOptions = { timeout: 4000, maxBuffer: 16_384, windowsHide: true }
+export async function registerWindowsHost(browser, manifest, run = execute) {
+  try {
+    await run('reg.exe', ['ADD', windowsRegistryKey(browser), '/ve', '/t', 'REG_SZ', '/d', manifest, '/f'], registryOptions)
+  } catch { throw new Error('The Windows helper registry entry could not be written. Run registration as your normal browser user and check access to HKEY_CURRENT_USER.') }
+}
+export async function checkWindowsRegistration(browser, manifest, run = execute) {
+  try {
+    // reg.exe QUERY uses the local console codepage. Read the value with explicit
+    // UTF-8 instead so non-ASCII checkout paths also pass the registration check.
+    const key = windowsRegistryKey(browser).replace(/^HKCU\\/, 'HKEY_CURRENT_USER\\')
+    const script = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::Write([Microsoft.Win32.Registry]::GetValue('${key}', '', ''))`
+    const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], registryOptions)
+    const registered = String(stdout)
+    if (registered && path.win32.normalize(registered).toLowerCase() === path.win32.normalize(manifest).toLowerCase()) return null
+  } catch { /* Missing keys and inaccessible registry entries share recovery. */ }
+  return 'The Windows registry entry is missing or points to another helper manifest. Register again for this browser and extension ID.'
+}
+function windowsRegistryFile(browser, manifest) {
+  const value = manifest.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+  const key = windowsRegistryKey(browser).replace(/^HKCU\\/, 'HKEY_CURRENT_USER\\')
+  return Buffer.from(`\uFEFFWindows Registry Editor Version 5.00\r\n\r\n[${key}]\r\n@="${value}"\r\n`, 'utf16le')
+}
 function quoteService(value) {
   if (/[\r\n\0]/.test(value)) throw new Error('Helper installation paths cannot contain line breaks.')
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
@@ -44,11 +84,14 @@ async function pythonDependency() {
   } catch { throw new Error('The Flatpak bridge needs /usr/bin/python3 and its PyGObject Gio bindings. Install the Python GObject/Gio package for your distribution, then register again.') }
 }
 function destinations({ browser, extensionId, output, flatpak, platform }) {
+  const windows = (platform ?? process.platform) === 'win32'
   const launcherDirectory = output ?? (flatpak ? path.join(os.homedir(), '.var/app', flatpak) : path.join(here, 'dist'))
   const destination = output ?? (flatpak ? flatpakRegistrationDirectory(flatpak) : registrationDirectory(browser, platform))
+  if (windows && launcherDirectory.includes('%')) throw new Error('On Windows, use a helper checkout and output path without percent signs (%). The browser expands them before opening the batch launcher.')
   return {
-    launcher: path.join(launcherDirectory, `frogpond-repositories-${browser}-${extensionId}`),
+    launcher: path.join(launcherDirectory, `frogpond-repositories-${browser}-${extensionId}${windows ? '.cmd' : ''}`),
     manifest: path.join(destination, `${hostName}.json`),
+    ...(windows ? { registryFile: path.join(destination, `${hostName}.reg`), registryKey: windowsRegistryKey(browser) } : {}),
     ...(flatpak ? {
       config: path.join(output ?? path.join(here, 'dist'), 'flatpak-bridge.json'),
       dbusService: path.join(output ?? process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local/share'), 'dbus-1/services', `${bridgeName}.service`),
@@ -60,9 +103,10 @@ function destinations({ browser, extensionId, output, flatpak, platform }) {
 export async function install(options) {
   validate(options)
   const { browser, extensionId, output, flatpak } = options
+  const windows = (options.platform ?? process.platform) === 'win32'
   const result = destinations(options)
   const origin = `chrome-extension://${extensionId}/`
-  let launcherText = `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(path.join(here, 'host.mjs'))}\n`
+  let launcherText = windows ? windowsLauncher(process.execPath, path.join(here, 'host.mjs')) : `#!/bin/sh\nexec ${quoteShell(process.execPath)} ${quoteShell(path.join(here, 'host.mjs'))}\n`
   if (flatpak) {
     await pythonDependency()
     let previous = null
@@ -86,7 +130,7 @@ export async function install(options) {
   await mkdir(path.dirname(result.manifest), { recursive: true })
   await mkdir(path.dirname(result.launcher), { recursive: true })
   await writeFile(result.launcher, launcherText, { mode: 0o700 })
-  await chmod(result.launcher, 0o700)
+  if (!windows) await chmod(result.launcher, 0o700)
   await writeFile(result.manifest, JSON.stringify({
     name: hostName,
     description: 'Read-only local repository snapshots for Frogpond',
@@ -94,6 +138,10 @@ export async function install(options) {
     type: 'stdio',
     allowed_origins: [origin],
   }, null, 2) + '\n', { mode: 0o600 })
+  if (windows) {
+    await writeFile(result.registryFile, windowsRegistryFile(browser, result.manifest), { mode: 0o600 })
+    if (!output) await registerWindowsHost(browser, result.manifest)
+  }
   if (flatpak && !output) {
     // A session bus may not watch a newly created user services directory yet.
     // Refresh only after all registration files are ready; SSH/offline installs
@@ -113,6 +161,10 @@ export async function checkRegistration(options) {
   validate(options)
   const result = destinations(options)
   const checks = []
+  if ((options.platform ?? process.platform) === 'win32' && !options.output) {
+    const issue = await checkWindowsRegistration(options.browser, result.manifest)
+    if (issue) checks.push(issue)
+  }
   let manifest
   try { manifest = JSON.parse(await readFile(result.manifest, 'utf8')) }
   catch { checks.push('The native-host manifest is missing or unreadable. Register for this browser and extension ID.') }
@@ -140,7 +192,7 @@ export async function checkRegistration(options) {
 async function main() {
   const args = process.argv.slice(2)
   if (args.includes('--help')) {
-    process.stdout.write('Usage: node helper/install.mjs --browser chrome|chromium|edge --extension-id <id> [--flatpak <app-id>] [--check] [--output /absolute/fixture-directory]\nRegisters one browser/extension ID. --flatpak uses an on-demand, read-only D-Bus bridge on Linux and prints its one-service permission command. Keep this helper checkout and Node installation in place. --output only generates artifacts. --check inspects existing registration without changing it.\n')
+    process.stdout.write('Usage: node helper/install.mjs --browser chrome|chromium|edge --extension-id <id> [--flatpak <app-id>] [--check] [--output <absolute-directory>]\nRegisters one browser/extension ID on Linux, macOS, or Windows (current-user registry). --flatpak uses an on-demand, read-only D-Bus bridge on Linux and prints its one-service permission command. Keep this helper checkout and Node installation in place. --output only generates artifacts, including a .reg file on Windows; it does not change browser registration. --check inspects existing registration without changing it.\n')
     return
   }
   const options = {}
@@ -154,7 +206,8 @@ async function main() {
     const result = await checkRegistration(options)
     process.stdout.write(`${result.ok ? 'Registration files are ready' : 'Registration needs attention'}: ${result.manifest}\n`)
     for (const item of result.checks) process.stdout.write(`${item}\n`)
-    process.stdout.write('The browser must still be fully restarted after a Flatpak permission change. A file check does not prove a browser connection.\n')
+    process.stdout.write('A registration check does not prove a browser connection.\n')
+    if (options.flatpak) process.stdout.write('The browser must still be fully restarted after a Flatpak permission change.\n')
     if (!result.ok) process.exitCode = 1
     return
   }
