@@ -1,0 +1,64 @@
+# Using Frogpond
+
+[Back to the README](../README.md)
+
+## Install
+
+Frogpond runs as an unpacked extension in Chrome or Edge.
+
+If you have a [release build](RELEASES.md), extract the chosen extension ZIP into a permanent folder. If you are building from source, follow [development setup](DEVELOPMENT.md), then run `npm run build`.
+
+1. Open `chrome://extensions` or `edge://extensions`.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select the extracted folder containing `manifest.json`, or this project's `dist` folder.
+4. Open a new tab and accept the change if the browser asks.
+
+Keep the installed folder in place. After updating its files or rebuilding core, click **Reload** on Frogpond's extension card and open a fresh new tab. Add-on updates require their own build and install; see [local packages](DEVELOPMENT.md#local-packages).
+
+Disabling or removing Frogpond restores the usual new-tab page. Enable only the new-tab extension you want to use. Chrome does not allow extensions to replace its incognito new-tab page.
+
+## Make it yours
+
+Open **Customize** to change the clock, layout, background dimming, and visible controls.
+
+- Choose 12-hour or 24-hour time, seconds, and a greeting.
+- Use **To-do** to create multiple lists and add, edit, complete, or remove tasks.
+- Under **Your layout**, use **Customize icon only**, **Location icon only**, and **To-do icon only** to hide individual button labels. **All icons only** also hides the Frogpond wordmark text; switching it off restores every label.
+- Open **Location** for the photograph's place, photographer, source, and license.
+
+The eight bundled photographs rotate by local calendar date and repeat every eight days. The baseline clock, photos, and tasks work offline without an API key. See [photo credits](../public/backgrounds/CREDITS.md).
+
+## Enable add-ons
+
+Installed plugins start disabled. In **Customize → Plugins**, enable the ones you want, show their optional widgets, and configure connections. Their panels appear in the centered footer beside Location and To-do; scroll the bar horizontally when space is limited.
+
+- [Links](../addons/curated-links/README.md): quick links, nested lists, custom names, and a favourites widget.
+- [Repositories and Pipelines](../addons/repository-activity/README.md): GitHub, local repository activity, and Azure DevOps, with separate named connections. See that guide for tokens, pipeline permissions, and the local helper.
+- The [development guide](DEVELOPMENT.md#local-packages) covers installing packages and trying the included examples.
+
+Repositories and Pipelines use all configured compatible connections by default. Customize lets you select specific connections; existing nonempty selections are retained.
+
+**Hide plugin** disables a plugin and moves it into **Hidden plugins** while keeping its data, layout, widget choice, and connections. Choose **Restore** to bring it back, then enable it when wanted. Disabling or removing a package retains its saved data for a compatible package with the same ID.
+
+## Export and import configuration
+
+Frogpond stores tasks, settings, and add-on data in the current browser profile on this device. There is no Frogpond account, backend, or cloud sync. Settings and tasks update between open tabs of the same origin. Development preview and the installed extension have separate storage. Treat clearing browser data or uninstalling the extension as removing its saved configuration.
+
+To back up or move your configuration:
+
+1. Open **Customize → Configuration → Export manifest**.
+2. On the destination browser, install the same compatible packages and reload Frogpond.
+3. Choose **Import manifest**, select the exported JSON, and review the summary.
+4. Choose **Replace current configuration** to apply it and reload the tab. Export the current setup first if you want to keep it.
+
+The export includes settings, lists and tasks, background choice, plugin preferences (including hidden plugins), plugin data, and named connection setup. Saved data for unavailable packages is included. Tokens, passwords, and query caches are excluded. Imported connections retain their IDs and plugin selections but start disconnected; edit their setup to add credentials and reconnect.
+
+Invalid files leave the configuration unchanged. Package files, browser permission grants, and native helper registration are separate from the export. Back up private package sources and the durable package store separately.
+
+The JSON format is `frogpond-config`, version `1`. `workspace` contains settings and tasks; `addons` contains versioned plugin preferences, data, and connection records under stable IDs. Compatible unknown plugin payloads are preserved. Unsupported manifest versions are rejected; unsupported local records are retained or block a conflicting replacement.
+
+## Browser permissions
+
+The [Manifest V3 configuration](../public/manifest.json) declares access to `api.github.com` and `dev.azure.com` for optional repository and pipeline connections, plus `nativeMessaging` for the separately registered local helper. The helper runs on demand. Its [setup guide](../addons/repository-activity/README.md#local-helper-setup) covers Windows, Linux, and macOS.
+
+Links can request optional `history` and `favicon` access through **Use browser page details**, to show visited page titles and cached favicons. Without that access, or for unvisited pages, it uses placeholder icons and URLs unless you supply names. The baseline clock, photos, and tasks do not use these permissions.
