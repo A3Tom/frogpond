@@ -19,7 +19,7 @@ Disabling or removing Frogpond restores the usual new-tab page. Enable only the 
 
 ## Make it yours
 
-Open **Customize** to change the clock, layout, background dimming, and visible controls.
+Open **Customize → App settings** to change your name, clock, layout, background dimming, and visible controls. **App settings**, **Plugins**, **Connections**, and **Configuration** are collapsible sections; expand only the ones you need. Collapsing a section keeps its settings and any entered form values while Customize stays open.
 
 - Choose 12-hour or 24-hour time, seconds, and a greeting.
 - Use **To-do** to create multiple lists and add, edit, complete, or remove tasks.
@@ -30,15 +30,18 @@ The sixteen bundled photographs rotate by local calendar date and repeat every s
 
 ## Enable add-ons
 
-Installed plugins start disabled. In **Customize → Plugins**, enable the ones you want, show their optional widgets, and configure connections. Their panels appear in the centered footer beside Location and To-do; scroll the bar horizontally when space is limited.
+Installed plugins start disabled. In **Customize → Plugins**, expand a plugin's section to enable it, show its optional widgets, and configure connections. Each plugin starts collapsed, with **Enabled**, **Disabled**, or **Needs attention** visible in its header. Their panels appear in the centered footer beside Location and To-do; scroll the bar horizontally when space is limited.
 
 - [Links](../addons/curated-links/README.md): quick links, nested lists, custom names, and a favourites widget.
 - [Repositories and Pipelines](../addons/repository-activity/README.md): GitHub, local repository activity, and Azure DevOps, with separate named connections. See that guide for tokens, pipeline permissions, and the local helper.
+- [Fuzzy Find](../addons/fuzzy-finder/README.md): search Links and Repositories together, with independent search toggles, a custom shortcut, and an optional search box below the clock.
 - The [development guide](DEVELOPMENT.md#local-packages) covers installing packages and trying the included examples.
 
-Repositories and Pipelines use all configured compatible connections by default. Customize lets you select specific connections; existing nonempty selections are retained.
+Repositories and Pipelines use all configured compatible connections by default. Each plugin's section lets you select specific connections; existing nonempty selections are retained. Add or edit shared connections under **Customize → Connections**.
 
 **Hide plugin** disables a plugin and moves it into **Hidden plugins** while keeping its data, layout, widget choice, and connections. Choose **Restore** to bring it back, then enable it when wanted. Disabling or removing a package retains its saved data for a compatible package with the same ID.
+
+For Fuzzy Find, use **Customize → Plugins → Fuzzy Find → Configure** to choose which plugins are searched. Turn off Links and leave Repositories on to get only repository matches for `frogpond`, or reverse the choices for links only. In the Fuzzy Find section, set **Keyboard shortcut** (for example `Mod+K`) to reveal and focus its centered popup. Enable **Always display search box** to keep the box on the page instead; its default placement is under the clock and the shortcut focuses it there. Shortcuts work while the Frogpond page has keyboard focus, and browser shortcuts may take priority. `Mod` accepts Ctrl or Command. Other plugins must expose search entries to appear in the search settings.
 
 ## Export and import configuration
 

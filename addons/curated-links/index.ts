@@ -2,6 +2,7 @@ import { createApp, type Component } from 'vue'
 import type { MountView, PluginContext, PluginInstance } from '../../src/plugins/sdk'
 import LinksView from './LinksView.vue'
 import FavouritesView from './FavouritesView.vue'
+import { searchLinks } from './search'
 
 export function createPlugin(context: PluginContext): PluginInstance {
   const mount = (component: Component): MountView => (element, view) => {
@@ -20,5 +21,5 @@ export function createPlugin(context: PluginContext): PluginInstance {
     if (view.signal.aborted) dispose()
     return dispose
   }
-  return { panel: mount(LinksView), widget: mount(FavouritesView) }
+  return { panel: mount(LinksView), widget: mount(FavouritesView), search: request => searchLinks(context, request) }
 }

@@ -15,7 +15,8 @@ export function parseCatalog(value: unknown): Catalog {
     if (pkg.kind === 'plugin') {
       if (!pkg.views || (!pkg.views.panel && !pkg.views.widget)) throw new Error(`Plugin ${pkg.id} has no display view.`)
       if (pkg.icon !== undefined && pkg.icon !== 'repository' && pkg.icon !== 'links' && pkg.icon !== 'pipelines') throw new Error(`Plugin ${pkg.id} has an unsupported launcher icon.`)
-      if (pkg.views.panel?.presentation !== undefined && pkg.views.panel.presentation !== 'drawer') throw new Error(`Plugin ${pkg.id} has an unsupported panel presentation.`)
+      if (pkg.views.panel?.presentation !== undefined && !['drawer', 'dialog'].includes(pkg.views.panel.presentation)) throw new Error(`Plugin ${pkg.id} has an unsupported panel presentation.`)
+      if (pkg.searchable !== undefined && typeof pkg.searchable !== 'boolean') throw new Error(`Plugin ${pkg.id} has an invalid search declaration.`)
       for (const kind of ['panel', 'widget'] as const) {
         const view = pkg.views[kind]
         if (view && (!Array.isArray(view.positions) || !view.positions.length || view.positions.some(side => !(kind === 'panel' ? ['left', 'right'] : ['left', 'right', 'clock']).includes(side)) || !Array.isArray(view.sizes) || !view.sizes.length || view.sizes.some(size => !(kind === 'panel' ? ['regular', 'wide'] : ['compact', 'regular']).includes(size)))) throw new Error(`Plugin ${pkg.id} has invalid view options.`)

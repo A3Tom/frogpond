@@ -70,7 +70,8 @@ async function createList(view: VueWrapper, name: string, parentId = '') {
 
 function savedLinks(): LinkCollection {
   return {
-    version: 2,
+    version: 3,
+    entryOrder: ['quick', 'guide', 'work', 'docs', 'vue'],
     favouriteIds: [],
     lists: [
       { id: 'work', name: 'Work', parentId: null, collapsed: false },
@@ -87,9 +88,9 @@ function savedLinks(): LinkCollection {
 function dragTransfer() {
   return { effectAllowed: 'none', dropEffect: 'none', clearData: vi.fn(), setData: vi.fn() }
 }
-function dispatchDrag(element: Element, type: string, dataTransfer = dragTransfer()) {
+function dispatchDrag(element: Element, type: string, dataTransfer = dragTransfer(), clientY = 0) {
   const event = new Event(type, { bubbles: true, cancelable: true })
-  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  Object.defineProperties(event, { dataTransfer: { value: dataTransfer }, clientY: { value: clientY } })
   element.dispatchEvent(event)
   return event
 }
@@ -99,13 +100,48 @@ function listHeading(view: VueWrapper, id: string) {
   return heading
 }
 
+function orderingLinks(): LinkCollection {
+  const saved = savedLinks()
+  saved.lists.push({ id: 'personal', name: 'Personal', parentId: null, collapsed: false })
+  saved.links.push(
+    { id: 'second', name: 'Second', url: 'https://example.org/second', listId: null },
+    { id: 'guide2', name: 'Second guide', url: 'https://example.org/docs', listId: 'docs' },
+  )
+  saved.entryOrder = ['quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'second', 'personal']
+  return saved
+}
+function visibleOrder(view: VueWrapper) {
+  return view.findAll('.cl-lists > li').map(row => {
+    const list = row.find('[data-list-id]')
+    return list.exists() ? list.attributes('data-list-id') : row.get('[data-link-id]').attributes('data-link-id')
+  })
+}
+function dragTarget(view: VueWrapper, id: string) {
+  const list = view.find(`[data-list-id="${id}"]`)
+  const target = list.exists() ? listHeading(view, id) : view.get(`[data-link-id="${id}"]`)
+  vi.spyOn(target.element, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 140, height: 40 } as DOMRect)
+  return target
+}
+async function reorder(view: VueWrapper, sourceId: string, targetId: string, position: 'before' | 'after') {
+  const list = view.find(`[data-list-id="${sourceId}"]`)
+  const source = list.exists() ? list : view.get(`[data-link-id="${sourceId}"] a`)
+  const transfer = dragTransfer()
+  dispatchDrag(source.element, 'dragstart', transfer)
+  const target = dragTarget(view, targetId)
+  const clientY = position === 'before' ? 102 : 138
+  const event = dispatchDrag(target.element, 'dragover', transfer, clientY)
+  dispatchDrag(target.element, 'drop', transfer, clientY)
+  await flushPromises()
+  return event
+}
+
 describe('curated links drawer', () => {
   it('refreshes page details through the header action, disables it while reading, and clears it on close', async () => {
     browser.pageDetailsAccess.mockResolvedValue('available')
     browser.readPageDetails.mockResolvedValue({ title: 'Original title', faviconUrl: null })
     let actions: PanelAction[] = []
     const setPanelActions = vi.fn((next: PanelAction[]) => { actions = next })
-    const initial = { ...emptyCollection(), links: [{ id: 'one', name: '', url: 'https://example.com/', listId: null }] }
+    const initial = { ...emptyCollection(), entryOrder: ['one'], links: [{ id: 'one', name: '', url: 'https://example.com/', listId: null }] }
     const state = setup(initial, setPanelActions)
     const view = state.open()
     await flushPromises()
@@ -178,7 +214,7 @@ describe('curated links drawer', () => {
   })
 
   it('favourites links from any list without moving them, migrating legacy links on the first save', async () => {
-    const { favouriteIds: _favourites, ...legacy } = savedLinks()
+    const { favouriteIds: _favourites, entryOrder: _order, ...legacy } = savedLinks()
     const state = setup({ ...legacy, version: 1 })
     const view = state.open()
     await flushPromises()
@@ -204,7 +240,7 @@ describe('curated links drawer', () => {
     expect(view.get('[aria-label="Favourite Start"]').attributes('aria-pressed')).toBe('true')
 
     const current = state.saved()
-    state.update({ ...current, links: current.links.filter(link => link.id !== 'guide') }, false)
+    state.update({ ...current, entryOrder: current.entryOrder.filter(id => id !== 'guide'), links: current.links.filter(link => link.id !== 'guide') }, false)
     await view.get('[aria-label="Favourite Guide"]').trigger('click')
     expect(view.get('[role="alert"]').text()).toContain('removed in another tab')
     expect(state.saved().links.some(link => link.id === 'guide')).toBe(false)
@@ -415,6 +451,7 @@ describe('curated links drawer', () => {
     const changed = state.saved()
     changed.lists = changed.lists.filter(list => list.id !== 'vue')
     changed.links.push({ id: 'external', name: 'Added elsewhere', url: 'https://example.org/external', listId: null })
+    changed.entryOrder = [...changed.entryOrder.filter(id => id !== 'vue'), 'external']
     state.update(changed)
     await flushPromises()
     await view.get('form.cl-inline-editor').trigger('submit')
@@ -571,13 +608,13 @@ describe('curated links drawer', () => {
     await button(view, 'Manage').trigger('click')
     await view.get('button[aria-label="Edit Start"]').trigger('click')
     const current = state.saved()
-    state.update({ ...current, links: [...current.links, { id: 'external', name: 'Added elsewhere', url: 'https://example.org/', listId: null }] })
+    state.update({ ...current, entryOrder: [...current.entryOrder, 'external'], links: [...current.links, { id: 'external', name: 'Added elsewhere', url: 'https://example.org/', listId: null }] })
     await field(view, 'Display name').setValue('Renamed here')
     await view.get('form').trigger('submit')
     expect(state.saved().links.map(link => link.name)).toEqual(['Renamed here', 'Guide', 'Added elsewhere'])
 
     await view.get('button[aria-label="Edit Renamed here"]').trigger('click')
-    state.update({ ...state.saved(), links: state.saved().links.filter(link => link.id !== 'quick') })
+    state.update({ ...state.saved(), entryOrder: state.saved().entryOrder.filter(id => id !== 'quick'), links: state.saved().links.filter(link => link.id !== 'quick') })
     await field(view, 'Display name').setValue('Attempted recreation')
     await view.get('form').trigger('submit')
     expect(view.get('[role="alert"]').text()).toContain('removed in another tab')
@@ -633,6 +670,171 @@ describe('curated links drawer', () => {
 })
 
 describe('moving links and lists by drag and drop', () => {
+  it('reorders root links in both directions among lists and retains the chosen order after reopening', async () => {
+    const state = setup(orderingLinks())
+    let view = state.open()
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'second', 'personal'])
+    expect((await reorder(view, 'second', 'quick', 'before')).defaultPrevented).toBe(true)
+    expect(visibleOrder(view)).toEqual(['second', 'quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'personal'])
+    await reorder(view, 'second', 'personal', 'after')
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'personal', 'second'])
+    expect(state.saved().links.find(link => link.id === 'second')!.listId).toBeNull()
+    expect(document.activeElement).toBe(view.get('[data-link-id="second"] a').element)
+    expect(state.write).toHaveBeenCalledTimes(2)
+    view.unmount()
+    wrapper = undefined
+    view = state.open()
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'personal', 'second'])
+    expect(state.write).toHaveBeenCalledTimes(2)
+  })
+
+  it('places lists before and after mixed root entries while keeping whole branches together', async () => {
+    const initial = orderingLinks()
+    initial.favouriteIds = ['guide', 'quick']
+    const state = setup(initial)
+    const view = state.open()
+    await reorder(view, 'personal', 'quick', 'before')
+    expect(visibleOrder(view)).toEqual(['personal', 'quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'second'])
+    await reorder(view, 'work', 'second', 'after')
+    expect(visibleOrder(view)).toEqual(['personal', 'quick', 'second', 'work', 'docs', 'guide', 'vue', 'guide2'])
+    expect(state.saved().links).toEqual(initial.links)
+    expect(state.saved().lists).toEqual(initial.lists)
+    expect(state.saved().favouriteIds).toEqual(['guide', 'quick'])
+    expect(document.activeElement).toBe(view.get('[data-list-id="work"]').element)
+  })
+
+  it('mixes nested links and lists in either order without changing their parent', async () => {
+    const initial = orderingLinks()
+    const state = setup(initial)
+    const view = state.open()
+    await reorder(view, 'vue', 'guide', 'before')
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'vue', 'guide', 'guide2', 'second', 'personal'])
+    await reorder(view, 'guide2', 'vue', 'before')
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide2', 'vue', 'guide', 'second', 'personal'])
+    await reorder(view, 'vue', 'guide', 'after')
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide2', 'guide', 'vue', 'second', 'personal'])
+    expect(state.saved().links).toEqual(initial.links)
+    expect(state.saved().lists).toEqual(initial.lists)
+  })
+
+  it('shows an insertion line after an expanded branch and places the item after all its descendants', async () => {
+    const state = setup(orderingLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="quick"] a').element, 'dragstart', transfer)
+    const target = dragTarget(view, 'work')
+    expect(dispatchDrag(target.element, 'dragover', transfer, 138).defaultPrevented).toBe(true)
+    await flushPromises()
+    const marker = view.get('.cl-lists > li.cl-insert-after')
+    expect(marker.find('[data-link-id="guide2"]').exists()).toBe(true)
+    expect(view.find('.cl-drop-active').exists()).toBe(false)
+    dispatchDrag(target.element, 'drop', transfer, 138)
+    await flushPromises()
+    expect(visibleOrder(view)).toEqual(['work', 'docs', 'guide', 'vue', 'guide2', 'quick', 'second', 'personal'])
+    expect(state.saved().links.find(link => link.id === 'quick')!.listId).toBeNull()
+    expect(view.find('.cl-insert-after').exists()).toBe(false)
+  })
+
+  it('reparents an item at a precise position and preserves changes saved elsewhere during its drag', async () => {
+    const state = setup(orderingLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="quick"] a').element, 'dragstart', transfer)
+    const target = dragTarget(view, 'guide')
+    dispatchDrag(target.element, 'dragover', transfer, 138)
+    const latest = state.saved()
+    latest.links.find(link => link.id === 'quick')!.name = 'Renamed elsewhere'
+    latest.favouriteIds = ['guide', 'quick']
+    state.update(latest, false)
+    dispatchDrag(target.element, 'drop', transfer, 138)
+    await flushPromises()
+    expect(visibleOrder(view)).toEqual(['work', 'docs', 'guide', 'quick', 'vue', 'guide2', 'second', 'personal'])
+    expect(state.saved().links.find(link => link.id === 'quick')).toMatchObject({ name: 'Renamed elsewhere', listId: 'docs' })
+    expect(state.saved().favouriteIds).toEqual(['guide', 'quick'])
+    await reorder(view, 'docs', 'second', 'before')
+    expect(visibleOrder(view)).toEqual(['work', 'docs', 'guide', 'quick', 'vue', 'guide2', 'second', 'personal'])
+    expect(state.saved().lists.find(list => list.id === 'docs')!.parentId).toBeNull()
+    expect(state.saved().lists.find(list => list.id === 'vue')!.parentId).toBe('docs')
+    expect(state.saved().links.find(link => link.id === 'guide')!.listId).toBe('docs')
+  })
+
+  it('reorders mixed siblings with Alt+Up and Alt+Down, retaining focus and avoiding writes at boundaries', async () => {
+    const state = setup(orderingLinks())
+    const view = state.open()
+    const quick = view.get('[data-link-id="quick"] a')
+    expect(quick.attributes('aria-keyshortcuts')).toContain('Alt+ArrowUp')
+    await quick.trigger('keydown', { key: 'ArrowDown' })
+    await quick.trigger('keydown', { key: 'ArrowUp', altKey: true })
+    await quick.trigger('keydown', { key: 'ArrowDown', altKey: true, isComposing: true })
+    expect(state.write).not.toHaveBeenCalled()
+    await quick.trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(visibleOrder(view)).toEqual(['work', 'docs', 'guide', 'vue', 'guide2', 'quick', 'second', 'personal'])
+    expect(document.activeElement).toBe(view.get('[data-link-id="quick"] a').element)
+    await view.get('[data-list-id="work"]').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(visibleOrder(view)).toEqual(['quick', 'work', 'docs', 'guide', 'vue', 'guide2', 'second', 'personal'])
+    await view.get('[data-list-id="work"]').trigger('keydown', { key: 'ArrowUp', altKey: true })
+    expect(visibleOrder(view)).toEqual(['work', 'docs', 'guide', 'vue', 'guide2', 'quick', 'second', 'personal'])
+    const writes = state.write.mock.calls.length
+    await view.get('[data-list-id="personal"]').trigger('keydown', { key: 'ArrowDown', altKey: true })
+    expect(state.write).toHaveBeenCalledTimes(writes)
+  })
+
+  it('rejects insertion into a source subtree and avoids saving unchanged adjacent positions', async () => {
+    const initial = orderingLinks()
+    const state = setup(initial)
+    const view = state.open()
+    expect((await reorder(view, 'work', 'guide', 'before')).defaultPrevented).toBe(false)
+    expect((await reorder(view, 'docs', 'vue', 'after')).defaultPrevented).toBe(false)
+    expect((await reorder(view, 'guide', 'guide', 'before')).defaultPrevented).toBe(false)
+    await reorder(view, 'quick', 'work', 'before')
+    await reorder(view, 'vue', 'guide', 'after')
+    expect(state.saved()).toEqual(initial)
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it('clears insertion feedback on Escape or dragend and ignores external entry drops', async () => {
+    const state = setup(orderingLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    const source = view.get('[data-link-id="quick"] a')
+    const target = dragTarget(view, 'second')
+    expect(dispatchDrag(target.element, 'dragover', transfer, 138).defaultPrevented).toBe(false)
+    dispatchDrag(target.element, 'drop', transfer, 138)
+    for (const cancel of ['Escape', 'dragend']) {
+      dispatchDrag(source.element, 'dragstart', transfer)
+      dispatchDrag(target.element, 'dragover', transfer, 138)
+      await flushPromises()
+      expect(view.find('.cl-insert-after').exists()).toBe(true)
+      if (cancel === 'Escape') await source.trigger('keydown', { key: 'Escape' })
+      else dispatchDrag(source.element, 'dragend', transfer)
+      await flushPromises()
+      expect(view.find('.cl-insert-after').exists()).toBe(false)
+      dispatchDrag(target.element, 'drop', transfer, 138)
+    }
+    expect(state.write).not.toHaveBeenCalled()
+  })
+
+  it.each(['removed', 'moved'] as const)('retains current data if an insertion anchor was %s in another tab', async change => {
+    const state = setup(orderingLinks())
+    const view = state.open()
+    const transfer = dragTransfer()
+    dispatchDrag(view.get('[data-link-id="quick"] a').element, 'dragstart', transfer)
+    const target = dragTarget(view, 'guide')
+    dispatchDrag(target.element, 'dragover', transfer, 102)
+    const latest = state.saved()
+    if (change === 'removed') {
+      latest.links = latest.links.filter(link => link.id !== 'guide')
+      latest.entryOrder = latest.entryOrder.filter(id => id !== 'guide')
+    } else latest.links.find(link => link.id === 'guide')!.listId = null
+    state.update(latest, false)
+    dispatchDrag(target.element, 'drop', transfer, 102)
+    await flushPromises()
+    expect(state.write).not.toHaveBeenCalled()
+    expect(state.saved()).toEqual(latest)
+    expect(view.get('[role="alert"]').text()).toMatch(/removed|moved|destination|position/i)
+    expect(view.find('.cl-insert-before').exists()).toBe(false)
+  })
+
   it('moves a link into a collapsed list, preserving the latest saved metadata and expanding its destination', async () => {
     const initial = savedLinks()
     initial.lists.find(list => list.id === 'docs')!.collapsed = true
@@ -650,6 +852,7 @@ describe('moving links and lists by drag and drop', () => {
     const latest = state.saved()
     Object.assign(latest.links.find(link => link.id === 'quick')!, { name: 'Updated elsewhere', url: 'https://example.org/updated' })
     latest.links.push({ id: 'external', name: 'Added elsewhere', url: 'https://example.org/new', listId: null })
+    latest.entryOrder.push('external')
     state.update(latest, false)
     const target = listHeading(view, 'docs')
     expect(dispatchDrag(target.element, 'dragover', transfer).defaultPrevented).toBe(true)
@@ -674,6 +877,7 @@ describe('moving links and lists by drag and drop', () => {
   it('moves a nested list with its whole subtree and leaves its links attached', async () => {
     const initial = savedLinks()
     initial.lists.push({ id: 'archive', name: 'Archive', parentId: null, collapsed: true })
+    initial.entryOrder.push('archive')
     const state = setup(initial)
     const view = state.open()
     const source = view.get('[data-list-id="docs"]')
@@ -780,6 +984,7 @@ describe('moving links and lists by drag and drop', () => {
     dispatchDrag(target.element, 'dragover', transfer)
     const latest = state.saved()
     latest.links = latest.links.filter(link => link.id !== 'quick')
+    latest.entryOrder = latest.entryOrder.filter(id => id !== 'quick')
     state.update(latest, false)
     dispatchDrag(target.element, 'drop', transfer)
     await flushPromises()
@@ -799,6 +1004,7 @@ describe('moving links and lists by drag and drop', () => {
     dispatchDrag(target.element, 'dragover', transfer)
     const latest = state.saved()
     latest.lists = latest.lists.filter(list => list.id !== 'vue')
+    latest.entryOrder = latest.entryOrder.filter(id => id !== 'vue')
     state.update(latest, false)
     dispatchDrag(target.element, 'drop', transfer)
     await flushPromises()

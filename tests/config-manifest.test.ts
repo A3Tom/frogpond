@@ -75,6 +75,19 @@ describe('global configuration manifests', () => {
     expect(() => parseConfigManifest(JSON.stringify(exported))).toThrow()
   })
 
+  it('round trips search shortcut preferences and provider exclusions, rejecting invalid shortcuts before import', async () => {
+    const saved = { ...preferences(), hotkey: 'Mod+K' }
+    writeRecord('preferences.fuzzy.finder', saved)
+    writeRecord('plugin.fuzzy.finder', { version: 1, disabledProviderIds: ['curated.links'] })
+    const exported = parseConfigManifest(createConfigManifest(workspace()))
+    await applyConfigManifest(exported)
+    expect(readRecord('preferences.fuzzy.finder')).toEqual(saved)
+    expect(readRecord('plugin.fuzzy.finder')).toEqual({ version: 1, disabledProviderIds: ['curated.links'] })
+    exported.addons['preferences.fuzzy.finder'] = { version: 1, value: { ...saved, hotkey: 'K' } }
+    await expect(applyConfigManifest(exported)).rejects.toThrow('preferences.fuzzy.finder')
+    expect(readRecord('preferences.fuzzy.finder')).toEqual(saved)
+  })
+
   it.each([undefined, 'all', 'selected'] as const)('round trips connection selection mode %s without changing connection IDs', async connectionMode => {
     const saved = { ...preferences(), ...(connectionMode ? { connectionMode } : {}) }
     writeRecord('preferences.repository.activity', saved)

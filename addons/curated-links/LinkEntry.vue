@@ -5,7 +5,7 @@ import type { PageDetails } from './browser'
 import EntryIcon from './EntryIcon.vue'
 
 const props = defineProps<{ link: LinkItem; details?: PageDetails; managing: boolean; listName?: string; canDrag?: boolean; favourite?: boolean }>()
-defineEmits<{ edit: []; favourite: [] }>()
+defineEmits<{ edit: []; favourite: []; reorder: [event: KeyboardEvent] }>()
 const failed = ref(false)
 watch(() => props.details?.faviconUrl, () => { failed.value = false })
 const label = computed(() => props.link.name || props.details?.title || props.link.url)
@@ -13,7 +13,7 @@ const label = computed(() => props.link.name || props.details?.title || props.li
 
 <template>
   <div class="cl-entry" :data-link-id="link.id">
-    <a class="fp-link cl-link" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label}\n${link.url}`" :aria-label="listName ? `${label}, in ${listName}` : undefined" :draggable="canDrag ?? false" aria-keyshortcuts="F2" @keydown.f2.stop.prevent="$emit('edit')">
+    <a class="fp-link cl-link" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label}\n${link.url}\nAlt+Up/Down to reorder`" :aria-label="listName ? `${label}, in ${listName}` : undefined" :draggable="canDrag ?? false" aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown" @keydown="$emit('reorder', $event)" @keydown.f2.stop.prevent="$emit('edit')">
       <img v-if="details?.faviconUrl && !failed" class="cl-favicon" :src="details.faviconUrl" alt="" width="16" height="16" draggable="false" @error="failed = true" />
       <EntryIcon v-else class="cl-favicon cl-placeholder" />
       <span class="cl-name">{{ label }}</span>

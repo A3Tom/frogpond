@@ -6,11 +6,19 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { assemblePackages, inspectPackage } from './addons.mjs'
+import { assemblePackages, inspectPackage, validateMetadata } from './addons.mjs'
 import { verifyExtension } from './verify-extension.mjs'
 
 const execute = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
+
+test('package metadata supports search providers and centered dialogs without accepting malformed declarations', () => {
+  const metadata = { id: 'search.provider', name: 'Search', version: '1', apiVersion: 1, kind: 'plugin', entry: 'index.js',
+    searchable: true, views: { panel: { sizes: ['regular'], positions: ['right'], presentation: 'dialog' } } }
+  assert.equal(validateMetadata(metadata).searchable, true)
+  assert.throws(() => validateMetadata({ ...metadata, searchable: 'yes' }), /search declaration/)
+  assert.throws(() => validateMetadata({ ...metadata, views: { panel: { ...metadata.views.panel, presentation: 'floating' } } }), /panel presentation/)
+})
 
 async function temporaryDirectory(t) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'frogpond-release-test-'))

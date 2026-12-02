@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Json, PluginContext, ViewContext } from '../../src/plugins/sdk'
-import { emptyCollection, listChoices, moveEntry, readCollection, removeLink, removeList, saveLink, saveList, setFavourite, type LinkCollection, type LinkItem, type LinkList } from './model'
+import { emptyCollection, listChoices, moveEntry, orderedEntries, readCollection, removeLink, removeList, saveLink, saveList, setFavourite, type EntryPlacement, type LinkCollection, type LinkItem, type LinkList, type MoveEntry } from './model'
 import { pageDetailsAccess, readPageDetails, requestPageDetailsAccess, type PageDetails, type PageDetailsAccess } from './browser'
 import LinkEntry from './LinkEntry.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
@@ -38,14 +38,38 @@ let active = true
 let detailsController: AbortController | undefined
 const moveStatus = ref('')
 const canDrag = computed(() => !blocked.value && !editor.value && inlineListId.value === undefined && active && !props.view.signal.aborted)
-const { dragged, hovered, start: startDrag, over: dragOver, leave: dragLeave, drop, end: endDrag, keydown: dragKeydown } = useLinkDrag(collection, canDrag, (entry, destination) => {
-  if (!commit(current => moveEntry(current, entry, destination))) return
+const { dragged, hovered, insertion, start: startDrag, over: dragOver, overEntry, leave: dragLeave, drop, dropEntry, end: endDrag, keydown: dragKeydown } = useLinkDrag(collection, canDrag, (entry, destination, placement) => {
+  move(entry, destination, placement)
+})
+function move(entry: MoveEntry, destination: string | null, placement?: EntryPlacement) {
+  if (!commit(current => moveEntry(current, entry, destination, placement))) return
+  reportMove(entry, destination)
+}
+function reportMove(entry: MoveEntry, destination: string | null) {
   const label = entry.kind === 'link'
     ? collection.value.links.find(link => link.id === entry.id)?.name || collection.value.links.find(link => link.id === entry.id)?.url
     : collection.value.lists.find(list => list.id === entry.id)?.name
-  moveStatus.value = `${label} moved to ${destination === null ? entry.kind === 'link' ? 'Quick links' : 'top level' : listPaths.value.get(destination)}.`
+  const siblings = orderedEntries(collection.value, destination)
+  moveStatus.value = `${label} moved to position ${siblings.findIndex(item => item.id === entry.id) + 1} of ${siblings.length} in ${destination === null ? 'top level' : listPaths.value.get(destination)}.`
   focusItem(entry.kind, entry.id, destination)
-})
+}
+function reorderKey(event: KeyboardEvent, entry: MoveEntry) {
+  if (!canDrag.value || event.isComposing || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  endDrag()
+  let destination: string | null = null
+  if (!commit(current => {
+    const source = entry.kind === 'link' ? current.links.find(link => link.id === entry.id) : current.lists.find(list => list.id === entry.id)
+    if (!source) throw new Error(`This ${entry.kind} was removed in another tab. Choose another entry to move.`)
+    destination = 'listId' in source ? source.listId : source.parentId
+    const siblings = orderedEntries(current, destination)
+    const index = siblings.findIndex(item => item.id === entry.id)
+    const neighbour = siblings[index + (event.key === 'ArrowUp' ? -1 : 1)]
+    return neighbour ? moveEntry(current, entry, destination, { id: neighbour.id, position: event.key === 'ArrowUp' ? 'before' : 'after' }) : current
+  })) return
+  reportMove(entry, destination)
+}
 
 function message(cause: unknown) {
   return cause instanceof Error ? cause.message : 'Your changes could not be saved. Try again.'
@@ -98,20 +122,18 @@ const inlineLabel = computed(() => inlineKind.value === 'choose' ? `Add to ${inl
     : `New ${inlineKind.value} in ${inlineListId.value === null ? 'Quick links' : inlineListName.value}`)
 type Row = { kind: 'list'; list: LinkList; depth: number } | { kind: 'link'; link: LinkItem; depth: number } | { kind: 'editor'; listId: string; depth: number }
 const rows = computed<Row[]>(() => {
-  const children = new Map<string | null, LinkList[]>()
-  const links = new Map<string, LinkItem[]>()
-  for (const list of collection.value.lists) {
-    const siblings = children.get(list.parentId) ?? []
-    siblings.push(list)
-    children.set(list.parentId, siblings)
+  const lists = new Map(collection.value.lists.map(list => [list.id, list]))
+  const links = new Map(collection.value.links.map(link => [link.id, link]))
+  const children = new Map<string | null, Row[]>()
+  for (const id of collection.value.entryOrder) {
+    const list = lists.get(id)
+    const link = links.get(id)
+    const parent = list ? list.parentId : link!.listId
+    const siblings = children.get(parent) ?? []
+    siblings.push(list ? { kind: 'list', list, depth: 0 } : { kind: 'link', link: link!, depth: 0 })
+    children.set(parent, siblings)
   }
-  for (const link of collection.value.links) {
-    if (link.listId === null) continue
-    const siblings = links.get(link.listId) ?? []
-    siblings.push(link)
-    links.set(link.listId, siblings)
-  }
-  const pending: Row[] = [...(children.get(null) ?? [])].reverse().map(list => ({ kind: 'list', list, depth: 0 }))
+  const pending = [...(children.get(null) ?? [])].reverse()
   const result: Row[] = []
   while (pending.length) {
     const row = pending.pop()!
@@ -119,12 +141,22 @@ const rows = computed<Row[]>(() => {
     if (row.kind !== 'list' || row.list.collapsed) continue
     const nested: Row[] = [
       ...(inlineListId.value === row.list.id ? [{ kind: 'editor' as const, listId: row.list.id, depth: row.depth + 1 }] : []),
-      ...(links.get(row.list.id) ?? []).map(link => ({ kind: 'link' as const, link, depth: row.depth + 1 })),
-      ...(children.get(row.list.id) ?? []).map(list => ({ kind: 'list' as const, list, depth: row.depth + 1 })),
+      ...(children.get(row.list.id) ?? []).map(child => ({ ...child, depth: row.depth + 1 })),
     ]
     pending.push(...nested.reverse())
   }
   return result
+})
+const insertionMarker = computed(() => {
+  const target = insertion.value
+  if (!target) return
+  let index = rows.value.findIndex(row => row.kind === 'link' ? row.link.id === target.id : row.kind === 'list' && row.list.id === target.id)
+  if (index < 0) return
+  const depth = rows.value[index]!.depth
+  if (target.position === 'after') {
+    while (index + 1 < rows.value.length && rows.value[index + 1]!.depth > depth) index++
+  }
+  return { index, position: target.position, indent: `${Math.min(depth, 6) * 14}px` }
 })
 
 const editOrphan = computed(() => editor.value === 'link'
@@ -348,38 +380,32 @@ onBeforeUnmount(() => {
     <p v-if="error" class="fp-error" role="alert">{{ error }}</p>
     <p class="cl-move-status" role="status">{{ moveStatus }}</p>
     <template v-if="!blocked">
-      <div v-if="dragged" class="cl-root-drop" :class="{ 'cl-drop-active': hovered === null }" @dragenter="dragOver($event, null)" @dragover="dragOver($event, null)" @dragleave="dragLeave($event, null)" @drop="drop($event, null)">{{ dragged.kind === 'link' ? 'Move to Quick links' : 'Move to top level' }}</div>
+      <div v-if="dragged" class="cl-root-drop" :class="{ 'cl-drop-active': hovered === null }" @dragenter="dragOver($event, null)" @dragover="dragOver($event, null)" @dragleave="dragLeave" @drop="drop($event, null)">{{ dragged.kind === 'link' ? 'Move to Quick links' : 'Move to top level' }}</div>
       <InlineEditRow v-if="editor && editOrphan" :key="editingId ?? undefined" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" :kind="editor" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
       <p v-if="!collection.links.length && !collection.lists.length && inlineListId === undefined" class="fp-muted">Add a quick link, or create a list to start a collection.</p>
       <InlineCreateRow v-if="inlineListId === null && inlineKind !== 'link'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-      <section v-if="quickLinks.length || inlineListId === null && inlineKind === 'link'" aria-label="Quick links">
-        <div class="cl-list-heading cl-quick-heading" :class="{ 'cl-drop-active': dragged?.kind === 'link' && hovered === null }" @dragenter="dragged?.kind === 'link' && dragOver($event, null)" @dragover="dragged?.kind === 'link' && dragOver($event, null)" @dragleave="dragLeave($event, null)" @drop="dragged?.kind === 'link' && drop($event, null)">
+      <InlineCreateRow v-if="inlineOrphan" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
+      <section v-if="rows.length || inlineListId === null && inlineKind === 'link'" :aria-label="quickLinks.length || inlineListId === null && inlineKind === 'link' ? 'Quick links' : 'Link lists'">
+        <div v-if="quickLinks.length || inlineListId === null && inlineKind === 'link'" class="cl-list-heading cl-quick-heading" :class="{ 'cl-drop-active': dragged?.kind === 'link' && hovered === null }" @dragenter="dragged?.kind === 'link' && dragOver($event, null)" @dragover="dragged?.kind === 'link' && dragOver($event, null)" @dragleave="dragLeave" @drop="dragged?.kind === 'link' && drop($event, null)">
           <h3 class="cl-section-title">Quick links</h3>
           <button class="cl-add-link" type="button" aria-label="Add to Quick links" title="Add link or list" @click="addInline(null, $event)">+</button>
         </div>
-        <ul class="cl-rows">
+        <ul class="cl-rows cl-lists" aria-label="Links and lists">
           <li v-if="inlineListId === null && inlineKind === 'link'" class="cl-draft-row">
             <InlineCreateRow v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
           </li>
-          <li v-for="link in quickLinks" :key="link.id">
-            <InlineEditRow v-if="editor === 'link' && editingId === link.id" :key="link.id" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" kind="link" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
-            <LinkEntry v-else :link="link" :details="details.get(link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === link.id }" @dragstart="startDrag($event, { kind: 'link', id: link.id })" @edit="editLink(link)" @favourite="toggleFavourite(link.id)" />
+          <li v-for="(row, index) in rows" :key="row.kind === 'list' ? `list:${row.list.id}` : row.kind === 'link' ? `link:${row.link.id}` : `editor:${row.listId}`" :class="{ 'cl-insert-before': insertionMarker?.index === index && insertionMarker.position === 'before', 'cl-insert-after': insertionMarker?.index === index && insertionMarker.position === 'after' }" :style="{ paddingInlineStart: `${Math.min(row.depth, 6) * 14}px`, '--cl-insert-indent': insertionMarker?.index === index ? insertionMarker.indent : undefined }">
+            <InlineEditRow v-if="editor && (row.kind === 'list' && editor === 'list' && editingId === row.list.id || row.kind === 'link' && editor === 'link' && editingId === row.link.id)" :key="editingId ?? undefined" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" :kind="editor" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
+            <div v-else-if="row.kind === 'list'" class="cl-list-heading" :class="{ 'cl-drop-active': hovered === row.list.id, 'cl-drag-source': dragged?.kind === 'list' && dragged.id === row.list.id }" @dragenter="overEntry($event, { kind: 'list', id: row.list.id })" @dragover="overEntry($event, { kind: 'list', id: row.list.id })" @dragleave="dragLeave" @drop="dropEntry($event, { kind: 'list', id: row.list.id })">
+              <button class="cl-list-toggle" type="button" :data-list-id="row.list.id" :aria-label="`Toggle list ${listPaths.get(row.list.id)}`" :title="`${listPaths.get(row.list.id)} (Alt+Up/Down to reorder)`" :aria-expanded="!row.list.collapsed" :draggable="canDrag" aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown" @dragstart="startDrag($event, { kind: 'list', id: row.list.id })" @click="toggleList(row.list.id)" @keydown="reorderKey($event, { kind: 'list', id: row.list.id })" @keydown.f2.stop.prevent="editList(row.list)"><span class="cl-disclosure" aria-hidden="true"></span><span class="cl-list-name">{{ row.list.name }}</span></button>
+              <button class="cl-add-link" type="button" :aria-label="`Add to ${listPaths.get(row.list.id)}`" :title="`Add link or list to ${row.list.name}`" @click="addInline(row.list.id, $event)">+</button>
+              <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
+            </div>
+            <InlineCreateRow v-else-if="row.kind === 'editor'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
+            <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @dragenter="overEntry($event, { kind: 'link', id: row.link.id })" @dragover="overEntry($event, { kind: 'link', id: row.link.id })" @dragleave="dragLeave" @drop="dropEntry($event, { kind: 'link', id: row.link.id })" @reorder="reorderKey($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
           </li>
         </ul>
       </section>
-      <InlineCreateRow v-if="inlineOrphan" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-      <ul v-if="rows.length" class="cl-rows cl-lists" aria-label="Link lists">
-        <li v-for="row in rows" :key="row.kind === 'list' ? `list:${row.list.id}` : row.kind === 'link' ? `link:${row.link.id}` : `editor:${row.listId}`" :style="{ paddingInlineStart: `${Math.min(row.depth, 6) * 14}px` }">
-          <InlineEditRow v-if="editor && (row.kind === 'list' && editor === 'list' && editingId === row.list.id || row.kind === 'link' && editor === 'link' && editingId === row.link.id)" :key="editingId ?? undefined" v-model:name="name" v-model:url="url" v-model:parent-id="parentId" :kind="editor" :choices="choices" :error="editError" @save="submit" @cancel="cancel" @delete="remove" />
-          <div v-else-if="row.kind === 'list'" class="cl-list-heading" :class="{ 'cl-drop-active': hovered === row.list.id, 'cl-drag-source': dragged?.kind === 'list' && dragged.id === row.list.id }" @dragenter="dragOver($event, row.list.id)" @dragover="dragOver($event, row.list.id)" @dragleave="dragLeave($event, row.list.id)" @drop="drop($event, row.list.id)">
-            <button class="cl-list-toggle" type="button" :data-list-id="row.list.id" :aria-label="`Toggle list ${listPaths.get(row.list.id)}`" :title="listPaths.get(row.list.id)" :aria-expanded="!row.list.collapsed" :draggable="canDrag" aria-keyshortcuts="F2" @dragstart="startDrag($event, { kind: 'list', id: row.list.id })" @click="toggleList(row.list.id)" @keydown.f2.stop.prevent="editList(row.list)"><span class="cl-disclosure" aria-hidden="true"></span><span class="cl-list-name">{{ row.list.name }}</span></button>
-            <button class="cl-add-link" type="button" :aria-label="`Add to ${listPaths.get(row.list.id)}`" :title="`Add link or list to ${row.list.name}`" @click="addInline(row.list.id, $event)">+</button>
-            <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
-          </div>
-          <InlineCreateRow v-else-if="row.kind === 'editor'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-          <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
-        </li>
-      </ul>
       <div v-if="access !== 'available' || !hasPanelActions || loading || detailsError" class="cl-page-details">
         <template v-if="access === 'disabled'">
           <button class="cl-text-button" type="button" @click="enableDetails">Use browser page details</button>
@@ -419,7 +445,11 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-add-link:hover { color: white; background: #ffffff12; }
 [data-plugin="curated.links"] .cl-list-heading > .cl-text-button { margin-inline-start: auto; }
 [data-plugin="curated.links"] .cl-draft-row { min-width: 0; }
-[data-plugin="curated.links"] .cl-lists > li { min-width: 0; }
+[data-plugin="curated.links"] .cl-lists > li { position: relative; min-width: 0; }
+[data-plugin="curated.links"] .cl-insert-before::before,
+[data-plugin="curated.links"] .cl-insert-after::after { content: ''; position: absolute; inset-inline-start: var(--cl-insert-indent, 0); inset-inline-end: 0; height: 2px; background: var(--accent); pointer-events: none; z-index: 1; }
+[data-plugin="curated.links"] .cl-insert-before::before { top: -1px; }
+[data-plugin="curated.links"] .cl-insert-after::after { bottom: -1px; }
 [data-plugin="curated.links"] .cl-page-details { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 [data-plugin="curated.links"] .cl-page-details p { margin: 4px 0 0; }
 [data-plugin="curated.links"] .cl-refresh { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; }

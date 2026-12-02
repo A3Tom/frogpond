@@ -1,0 +1,146 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Json, PluginContext, SearchProviderResult, ViewContext } from '../../src/plugins/sdk'
+import SearchView from './SearchView.vue'
+import SearchSettings from './SearchSettings.vue'
+
+const wrappers: { unmount(): void }[] = []
+afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); document.body.innerHTML = '' })
+
+function setup(initial: Json = { version: 1, disabledProviderIds: [] }) {
+  let saved = initial
+  const storageListeners = new Set<() => void>()
+  const searchListeners = new Set<() => void>()
+  const results: SearchProviderResult[] = [
+    { providerId: 'links', items: [{ id: 'link', title: 'Frogpond docs', url: 'https://example.com/frogpond' }] },
+    { providerId: 'repos', items: [{ id: 'repo', title: 'Frogpond', description: '/home/projects/frogpond' }] },
+  ]
+  const query = vi.fn(async (ids: string[]) => results.filter(result => ids.includes(result.providerId)))
+  const open = vi.fn()
+  const context: PluginContext = {
+    id: 'fuzzy.finder', signal: new AbortController().signal,
+    storage: {
+      read: <T extends Json>(_fallback: T): T => structuredClone(saved) as T,
+      write: value => { saved = structuredClone(value); for (const listener of storageListeners) listener() },
+      subscribe: listener => { storageListeners.add(listener); return () => storageListeners.delete(listener) },
+    },
+    connections: { list: () => [], subscribe: () => () => {} },
+    query: vi.fn(), openPanel: vi.fn(), reportError: vi.fn(),
+    search: {
+      list: () => [{ id: 'links', name: 'Links' }, { id: 'repos', name: 'Repositories' }], query, open,
+      subscribe: listener => { searchListeners.add(listener); return () => searchListeners.delete(listener) },
+    },
+  }
+  const focusHandler = vi.fn()
+  const view: ViewContext = { kind: 'widget', signal: new AbortController().signal, reportError: vi.fn(), setFocusHandler: focusHandler }
+  return { context, view, query, open, focusHandler, results, searchListeners, storageListeners, saved: () => saved }
+}
+
+describe('search provider choices', () => {
+  it('turns Links off independently, persists exclusions and updates a live finder', async () => {
+    const fixture = setup({ version: 1, disabledProviderIds: [], future: 'keep' })
+    const settings = mount(SearchSettings, { props: { context: fixture.context } }); wrappers.push(settings)
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frogpond')
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+    await settings.get('[aria-label="Search Links"]').setValue(false)
+    await flushPromises()
+    expect(fixture.saved()).toEqual({ version: 1, disabledProviderIds: ['links'], future: 'keep' })
+    expect(settings.get('[aria-label="Search Repositories"]').element).toHaveProperty('checked', true)
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).toContain('/home/projects/frogpond')
+    expect(fixture.query).toHaveBeenLastCalledWith(['repos'], expect.anything())
+    await settings.get('[aria-label="Search Repositories"]').setValue(false)
+    await settings.get('[aria-label="Search Links"]').setValue(true)
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).toContain('Frogpond docs')
+  })
+  it('retains an unsupported saved format and prevents editing', async () => {
+    const fixture = setup({ version: 9, disabledProviderIds: ['links'] })
+    const settings = mount(SearchSettings, { props: { context: fixture.context } }); wrappers.push(settings)
+    expect(settings.text()).toContain('retained')
+    expect(settings.get('input').attributes('disabled')).toBeDefined()
+    expect(fixture.saved()).toEqual({ version: 9, disabledProviderIds: ['links'] })
+  })
+})
+
+describe('search view lifecycle and keyboard', () => {
+  it('fetches on demand and uses the host focus callback and Enter for local repositories', async () => {
+    const fixture = setup()
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view }, attachTo: document.body }); wrappers.push(finder)
+    expect(fixture.query).not.toHaveBeenCalled()
+    const reveal = vi.fn()
+    finder.get<HTMLInputElement>('input').element.scrollIntoView = reveal
+    fixture.focusHandler.mock.calls[0]![0]()
+    expect(document.activeElement).toBe(finder.get('input').element)
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    await finder.get('input').setValue('frgpd')
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+    await finder.get('input').trigger('keydown', { key: 'Enter' })
+    expect(fixture.open).toHaveBeenCalledWith('repos')
+    await finder.get('input').setValue('frog')
+    await flushPromises()
+    expect(fixture.query).toHaveBeenCalledTimes(1)
+    await finder.get('input').trigger('keydown', { key: 'Escape' })
+    expect(finder.find('[role="listbox"]').exists()).toBe(false)
+  })
+  it('ignores an obsolete provider response and disposes subscriptions', async () => {
+    const fixture = setup()
+    let resolveFirst!: (value: SearchProviderResult[]) => void
+    fixture.query.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frog')
+    fixture.context.storage.write({ version: 1, disabledProviderIds: ['links'] })
+    await flushPromises()
+    resolveFirst(fixture.results)
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).not.toContain('Frogpond docs')
+    finder.unmount(); wrappers.splice(wrappers.indexOf(finder), 1)
+    expect(fixture.searchListeners.size).toBe(0)
+    expect(fixture.storageListeners.size).toBe(0)
+  })
+  it('clears old account entries immediately while a connection change reloads', async () => {
+    const fixture = setup()
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frog')
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+    let resolveNext!: (value: SearchProviderResult[]) => void
+    fixture.query.mockImplementationOnce(() => new Promise(resolve => { resolveNext = resolve }))
+    for (const listener of fixture.searchListeners) listener()
+    await finder.vm.$nextTick()
+    expect(finder.findAll('[role="option"]')).toHaveLength(0)
+    expect(finder.text()).not.toContain('Frogpond docs')
+    resolveNext([{ providerId: 'repos', items: [] }])
+    await flushPromises()
+    expect(finder.text()).toContain('No matches.')
+  })
+  it('keeps panel and widget combobox IDs distinct and controls a real empty listbox', async () => {
+    const fixture = setup()
+    const widget = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(widget)
+    const panel = mount(SearchView, { props: { context: fixture.context, view: { ...fixture.view, kind: 'panel' } } }); wrappers.push(panel)
+    expect(widget.get('input').attributes('id')).not.toBe(panel.get('input').attributes('id'))
+    await widget.get('input').setValue('unmatched')
+    await flushPromises()
+    expect(widget.get('input').attributes('aria-controls')).toBe(widget.get('[role="listbox"]').attributes('id'))
+  })
+  it('keeps other provider results after one fails and offers explicit refresh', async () => {
+    const fixture = setup()
+    fixture.query.mockResolvedValueOnce([
+      { providerId: 'links', items: [], error: 'Links are unavailable.' }, fixture.results[1]!,
+    ])
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frogpond')
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).toContain('Links are unavailable.')
+    await finder.get('[aria-label="Refresh search data"]').trigger('click')
+    await flushPromises()
+    expect(fixture.query).toHaveBeenLastCalledWith(['links', 'repos'], expect.objectContaining({ refresh: true }))
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+  })
+})

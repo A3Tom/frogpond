@@ -1,0 +1,14 @@
+{
+  "id": "fuzzy.finder",
+  "kind": "plugin",
+  "name": "Fuzzy Find",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "styles": ["style.css"],
+  "views": {
+    "panel": { "sizes": ["regular", "wide"], "positions": ["right", "left"], "presentation": "dialog" },
+    "widget": { "sizes": ["compact", "regular"], "positions": ["clock", "left", "right"] },
+    "settings": true
+  }
+}

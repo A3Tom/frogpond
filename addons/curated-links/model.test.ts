@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { emptyCollection, listChoices, moveEntry, normalizeUrl, readCollection, removeLink, removeList, reorderFavourite, saveLink, saveList, setFavourite, type LinkCollection } from './model'
+import { emptyCollection, listChoices, moveEntry, normalizeUrl, orderedEntries, readCollection, removeLink, removeList, reorderFavourite, saveLink, saveList, setFavourite, type LinkCollection } from './model'
 
 function collection(): LinkCollection {
   return {
-    version: 2,
+    version: 3,
     favouriteIds: [],
+    entryOrder: ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'personal'],
     lists: [
       { id: 'work', name: 'Work', parentId: null, collapsed: false },
       { id: 'docs', name: 'Docs', parentId: 'work', collapsed: true },
@@ -28,7 +29,7 @@ describe('curated links collection', () => {
     parsed.lists[0]!.collapsed = true
     expect(saved.links[0]!.name).toBe('')
     expect(saved.lists[0]!.collapsed).toBe(false)
-    expect(emptyCollection()).toEqual({ version: 2, links: [], lists: [], favouriteIds: [] })
+    expect(emptyCollection()).toEqual({ version: 3, links: [], lists: [], favouriteIds: [], entryOrder: [] })
   })
 
   it.each([
@@ -180,7 +181,7 @@ describe('moving links and lists', () => {
   })
 
   it('rejects unsupported records before moving or accepting a same-parent drop', () => {
-    const saved = { ...collection(), version: 3 } as unknown as LinkCollection
+    const saved = { ...collection(), version: 4 } as unknown as LinkCollection
     const before = structuredClone(saved)
     expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs')).toThrow('Your data has been retained.')
     expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, null)).toThrow('Your data has been retained.')
@@ -188,9 +189,132 @@ describe('moving links and lists', () => {
   })
 })
 
+describe('mixed entry order', () => {
+  const order = (saved: LinkCollection, parentId: string | null) => orderedEntries(saved, parentId).map(item => item.id)
+
+  it('migrates version 2 to the existing links-before-lists order without changing favourites or saved data', () => {
+    const { entryOrder: _entryOrder, ...current } = collection()
+    const legacy = { ...current, version: 2, favouriteIds: ['guide', 'quick'] }
+    const before = structuredClone(legacy)
+    const migrated = readCollection(legacy)
+    expect(migrated).toEqual({ ...collection(), favouriteIds: ['guide', 'quick'] })
+    expect(order(migrated, null)).toEqual(['quick', 'work', 'personal'])
+    expect(order(migrated, 'docs')).toEqual(['guide', 'vue'])
+    expect(legacy).toEqual(before)
+    migrated.entryOrder.reverse()
+    expect(legacy).toEqual(before)
+  })
+
+  it.each([
+    undefined, null, 'quick', [],
+    ['quick', 'guide', 'reference', 'work', 'docs', 'vue'],
+    ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'vue'],
+    ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'missing'],
+    ['quick', 'guide', 'reference', 'work', 'docs', 'vue', null],
+    ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'personal', 'extra'],
+  ])('retains malformed version 3 ordering %s', entryOrder => {
+    const saved = { ...collection(), entryOrder }
+    const before = structuredClone(saved)
+    expect(() => readCollection(saved)).toThrow('Your data has been retained.')
+    expect(saved).toEqual(before)
+  })
+
+  it('reorders top-level links and lists together before, after, and at the end', () => {
+    const saved = collection()
+    const first = moveEntry(saved, { kind: 'list', id: 'personal' }, null, { id: 'quick', position: 'before' })
+    expect(order(first, null)).toEqual(['personal', 'quick', 'work'])
+    const second = moveEntry(first, { kind: 'link', id: 'quick' }, null, { id: 'work', position: 'after' })
+    expect(order(second, null)).toEqual(['personal', 'work', 'quick'])
+    const third = moveEntry(second, { kind: 'list', id: 'personal' }, null, null)
+    expect(order(third, null)).toEqual(['work', 'quick', 'personal'])
+    expect(third.links).toEqual(saved.links)
+    expect(third.lists).toEqual(saved.lists)
+    expect(readCollection(third)).toEqual(third)
+    expect(order(saved, null)).toEqual(['quick', 'work', 'personal'])
+  })
+
+  it('interleaves nested lists and links while preserving their descendants and favourites', () => {
+    const saved = { ...collection(), favouriteIds: ['guide', 'reference'] }
+    const reordered = moveEntry(saved, { kind: 'list', id: 'vue' }, 'docs', { id: 'guide', position: 'before' })
+    expect(order(reordered, 'docs')).toEqual(['vue', 'guide'])
+    expect(reordered.links).toEqual(saved.links)
+    expect(reordered.lists).toEqual(saved.lists.map(item => item.id === 'docs' ? { ...item, collapsed: false } : item))
+    expect(reordered.favouriteIds).toEqual(saved.favouriteIds)
+    expect(order(reordered, 'vue')).toEqual(['reference'])
+    expect(order(saved, 'docs')).toEqual(['guide', 'vue'])
+  })
+
+  it('moves between parents directly before or after a destination sibling and appends for heading drops', () => {
+    const saved = collection()
+    const first = moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs', { id: 'vue', position: 'after' })
+    expect(order(first, 'docs')).toEqual(['guide', 'vue', 'quick'])
+    expect(order(first, null)).toEqual(['work', 'personal'])
+    const second = moveEntry(first, { kind: 'list', id: 'personal' }, 'docs', { id: 'guide', position: 'before' })
+    expect(order(second, 'docs')).toEqual(['personal', 'guide', 'vue', 'quick'])
+    expect(order(second, null)).toEqual(['work'])
+    const third = moveEntry(second, { kind: 'list', id: 'docs' }, null)
+    expect(order(third, null)).toEqual(['work', 'docs'])
+    expect(order(third, 'docs')).toEqual(['personal', 'guide', 'vue', 'quick'])
+  })
+
+  it('leaves visually unchanged placements untouched', () => {
+    const saved = collection()
+    expect(moveEntry(saved, { kind: 'link', id: 'quick' }, null, { id: 'quick', position: 'before' })).toBe(saved)
+    expect(moveEntry(saved, { kind: 'link', id: 'quick' }, null, { id: 'work', position: 'before' })).toBe(saved)
+    expect(moveEntry(saved, { kind: 'list', id: 'personal' }, null, { id: 'work', position: 'after' })).toBe(saved)
+    expect(moveEntry(saved, { kind: 'list', id: 'personal' }, null, null)).toBe(saved)
+  })
+
+  it('rejects missing or moved placement anchors without changing unrelated entries', () => {
+    const saved = collection()
+    expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, null, { id: 'removed', position: 'before' })).toThrow('destination entry was removed')
+    expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, null, { id: 'guide', position: 'after' })).toThrow('destination entry was moved')
+    expect(() => moveEntry(saved, { kind: 'list', id: 'work' }, 'docs', { id: 'guide', position: 'before' })).toThrow('itself or one of its nested lists')
+    expect(saved).toEqual(collection())
+  })
+
+  it('retains mixed order through edits, appends additions and reparented entries, and removes deleted IDs', () => {
+    const saved = moveEntry(collection(), { kind: 'list', id: 'vue' }, 'docs', { id: 'guide', position: 'before' })
+    const editedLink = saveLink(saved, { ...saved.links[1]!, name: 'New title', url: 'https://example.com/new' })
+    const editedList = saveList(editedLink, { ...saved.lists[1]!, name: 'Documents', collapsed: true })
+    expect(editedList.entryOrder).toEqual(saved.entryOrder)
+    const addedLink = saveLink(editedList, { id: 'new-link', name: 'New', url: 'https://example.org/', listId: 'docs' })
+    const addedList = saveList(addedLink, { id: 'new-list', name: 'New list', collapsed: false, parentId: 'docs' })
+    expect(order(addedList, 'docs')).toEqual(['vue', 'guide', 'new-link', 'new-list'])
+    const moved = saveLink(addedList, { ...addedList.links[0]!, listId: 'docs' })
+    expect(order(moved, 'docs')).toEqual(['vue', 'guide', 'new-link', 'new-list', 'quick'])
+    const removed = removeLink(moved, 'new-link')
+    expect(order(removed, 'docs')).toEqual(['vue', 'guide', 'new-list', 'quick'])
+    expect(removed.entryOrder).not.toContain('new-link')
+    expect(readCollection(removed)).toEqual(removed)
+  })
+
+  it('promotes a deleted list’s mixed contents into its former position', () => {
+    let saved = saveLink(collection(), { id: 'work-link', name: 'Work link', url: 'https://example.org/', listId: 'work' })
+    saved = moveEntry(saved, { kind: 'list', id: 'docs' }, 'work', { id: 'work-link', position: 'after' })
+    saved = moveEntry(saved, { kind: 'list', id: 'vue' }, 'docs', { id: 'guide', position: 'before' })
+    expect(order(saved, 'work')).toEqual(['work-link', 'docs'])
+    expect(order(saved, 'docs')).toEqual(['vue', 'guide'])
+    const removed = removeList(saved, 'docs')
+    expect(order(removed, 'work')).toEqual(['work-link', 'vue', 'guide'])
+    expect(order(removed, 'vue')).toEqual(['reference'])
+    expect(removed.entryOrder).not.toContain('docs')
+    const rootRemoved = removeList(saved, 'work')
+    expect(order(rootRemoved, null)).toEqual(['quick', 'work-link', 'docs', 'personal'])
+    expect(order(rootRemoved, 'docs')).toEqual(['vue', 'guide'])
+    expect(readCollection(rootRemoved)).toEqual(rootRemoved)
+  })
+
+  it('orders parent choices by the chosen list order', () => {
+    const saved = moveEntry(collection(), { kind: 'list', id: 'personal' }, null, { id: 'work', position: 'before' })
+    expect(listChoices(saved).map(item => item.id)).toEqual(['personal', 'work', 'docs', 'vue'])
+    expect(listChoices(saved, 'docs').map(item => item.id)).toEqual(['personal', 'work'])
+  })
+})
+
 describe('favourite links', () => {
   it('migrates version 1 without changing its links, hierarchy, or saved record', () => {
-    const { favouriteIds: _favouriteIds, ...current } = collection()
+    const { favouriteIds: _favouriteIds, entryOrder: _entryOrder, ...current } = collection()
     const legacy = { ...current, version: 1 }
     const before = structuredClone(legacy)
     const migrated = readCollection(legacy)
@@ -278,10 +402,10 @@ describe('favourite links', () => {
   })
 
   it('rejects unsupported records even when the requested change would be a no-op', () => {
-    const saved = { ...collection(), version: 3, favouriteIds: ['quick'] } as unknown as LinkCollection
+    const saved = { ...collection(), version: 4, favouriteIds: ['quick'] } as unknown as LinkCollection
     expect(() => setFavourite(saved, 'quick', true)).toThrow('Your data has been retained.')
     expect(() => reorderFavourite(saved, 'quick', null)).toThrow('Your data has been retained.')
-    expect(saved.version).toBe(3)
+    expect(saved.version).toBe(4)
   })
 })
 

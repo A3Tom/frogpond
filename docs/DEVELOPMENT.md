@@ -47,7 +47,7 @@ npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist e
 
 Pinned links provides a panel and optional widget. The demo source and two consumers demonstrate sharing a connection and using a second connection to the same source. To build one supported example, use `npm run examples:build -- pinned-links`; the script has a fixed list of names and does not discover new directories.
 
-To compile all ten included packages, then install them:
+To compile all eleven included packages, then install them:
 
 ```sh
 npm run addons:build
@@ -56,10 +56,10 @@ npm run addons:install -- \
   addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source \
   addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin \
   addons/repository-activity/dist/pipelines-plugin \
-  addons/curated-links/dist
+  addons/curated-links/dist addons/fuzzy-finder/dist
 ```
 
-`addons:build` compiles the four examples, five repository/pipeline packages, and Links. Building does not install them. Reload the extension after installation, then enable plugins and widgets in **Customize**. See the [Links guide](../addons/curated-links/README.md) and [Repositories/Pipelines guide](../addons/repository-activity/README.md) for their setup.
+`addons:build` compiles the four examples, five repository/pipeline packages, Links, and Fuzzy Find. Building does not install them. Reload the extension after installation, then enable plugins and widgets in **Customize**. See the [Links guide](../addons/curated-links/README.md), [Repositories/Pipelines guide](../addons/repository-activity/README.md), and [Fuzzy Find guide](../addons/fuzzy-finder/README.md) for their setup.
 
 Private packages can live outside this checkout. Manage a compiled package with:
 

@@ -1,5 +1,6 @@
 import { parseWorkspace, WORKSPACE_STORAGE_KEY } from '../composables/useWorkspace'
 import { canonicalJson, notifyRecordsChanged, PREFIX } from '../plugins/records'
+import { parseHotkey } from '../plugins/hotkeys'
 import type { Connection, Json } from '../plugins/sdk'
 import type { Workspace } from '../types'
 
@@ -41,6 +42,7 @@ function compatiblePreferences(value: unknown): boolean {
   if (!record(value) || value.version !== 1 || typeof value.enabled !== 'boolean' || typeof value.widget !== 'boolean'
     || !Array.isArray(value.connectionIds) || value.connectionIds.some(id => typeof id !== 'string')) return false
   return (value.hidden === undefined || typeof value.hidden === 'boolean')
+    && (value.hotkey === undefined || typeof value.hotkey === 'string' && (value.hotkey === '' || parseHotkey(value.hotkey) !== null))
     && (value.connectionMode === undefined || value.connectionMode === 'all' || value.connectionMode === 'selected')
     && (value.panelSide === undefined || value.panelSide === 'left' || value.panelSide === 'right')
     && (value.widgetSide === undefined || value.widgetSide === 'left' || value.widgetSide === 'right' || value.widgetSide === 'clock')

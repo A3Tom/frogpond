@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsSection from './SettingsSection.vue'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import {
   createConfigManifest, parseConfigManifest, summarizeConfigManifest,
@@ -101,8 +102,7 @@ onBeforeUnmount(() => { disposed = true; generation++; reader?.abort(); importCo
 </script>
 
 <template>
-  <section class="settings-section config-manager" aria-labelledby="config-heading" :aria-busy="reading || applying">
-    <h3 id="config-heading" class="section-label">Configuration</h3>
+  <SettingsSection class="config-manager" title="Configuration" description="Export or import your saved setup" :aria-busy="reading || applying">
     <p class="fp-muted">Save settings, to-do lists, plugin preferences and data, and connection setup in one JSON manifest.</p>
     <p class="fp-muted config-details">Tokens, passwords, cached results, and installed package files are excluded. Connections need reconnecting after import.</p>
     <div class="config-actions">
@@ -123,7 +123,7 @@ onBeforeUnmount(() => { disposed = true; generation++; reader?.abort(); importCo
     </div>
     <p v-if="error" class="fp-error config-feedback" role="alert">{{ error }}</p>
     <p v-if="notice" class="fp-muted config-feedback" role="status">{{ notice }}</p>
-  </section>
+  </SettingsSection>
 </template>
 
 <style scoped>

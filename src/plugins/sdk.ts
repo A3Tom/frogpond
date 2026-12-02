@@ -26,13 +26,15 @@ export interface PluginMetadata extends PackageBase {
   /** A host-rendered icon replaces the launcher's visible name. */
   icon?: 'repository' | 'links' | 'pipelines'
   views: {
-    panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' }
+    panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' | 'dialog' }
     widget?: { sizes: WidgetSize[]; positions: WidgetPosition[] }
     settings?: boolean
   }
   requires?: { sourceId: string; capability: string }[]
   /** Use all compatible connections by default, including connections added later. */
   defaultConnections?: 'all'
+  /** Offers plain search items to other plugins through the host. */
+  searchable?: boolean
 }
 export interface SourceMetadata extends PackageBase {
   kind: 'data-source'
@@ -57,6 +59,8 @@ export interface PluginPreferences {
   connectionIds: string[]
   /** Explicit selection overrides a plugin's all-connections default. */
   connectionMode?: 'all' | 'selected'
+  /** Page-local shortcut to reveal and focus this plugin. */
+  hotkey?: string
 }
 export interface Connection {
   version: 1
@@ -89,6 +93,25 @@ export interface QueryOptions {
   seenAt?: number
   onStale?: (result: QueryResult) => void
 }
+export interface SearchItem {
+  id: string
+  title: string
+  description?: string
+  keywords?: string[]
+  /** HTTP(S) navigation target; omit to open the provider's panel instead. */
+  url?: string
+}
+export interface SearchProvider { id: string; name: string }
+export interface SearchRequest { signal: AbortSignal; refresh?: boolean }
+export interface SearchResponse { items: SearchItem[]; error?: string }
+export interface SearchProviderResult extends SearchResponse { providerId: string }
+export interface SearchOptions { signal?: AbortSignal; refresh?: boolean }
+export interface PluginSearch {
+  list(): SearchProvider[]
+  query(providerIds: string[], options?: SearchOptions): Promise<SearchProviderResult[]>
+  subscribe(listener: () => void): Dispose
+  open(providerId: string): void
+}
 export interface PluginContext {
   readonly id: string
   readonly signal: AbortSignal
@@ -102,6 +125,8 @@ export interface PluginContext {
     subscribe(listener: () => void): Dispose
   }
   query(connectionId: string, capability: string, params: Json, options?: QueryOptions): Promise<QueryResult>
+  /** Available on hosts that support cross-plugin search. */
+  search?: PluginSearch
   openPanel(): void
   reportError(error: unknown): void
 }
@@ -118,12 +143,16 @@ export interface ViewContext {
   reportError(error: unknown): void
   /** Replace this panel's host-rendered header actions; unavailable on older hosts and non-panel views. */
   setPanelActions?(actions: PanelAction[]): void
+  /** Register how the host should focus this view after revealing it. */
+  setFocusHandler?(handler: () => void): void
 }
 export type MountView = (element: HTMLElement, view: ViewContext) => Dispose | Promise<Dispose>
 export interface PluginInstance {
   panel?: MountView
   widget?: MountView
   settings?: MountView
+  /** Must match the package's searchable metadata declaration. */
+  search?(request: SearchRequest): SearchItem[] | SearchResponse | Promise<SearchItem[] | SearchResponse>
   dispose?: Dispose
 }
 export interface PluginModule { createPlugin(context: PluginContext): PluginInstance | Promise<PluginInstance> }

@@ -68,7 +68,7 @@ describe('curated link entry', () => {
   it('starts editing a focused link with F2 without following the address', async () => {
     const view = mount(LinkEntry, { props: { link, details, managing: false } })
     const anchor = view.get('a')
-    expect(anchor.attributes('aria-keyshortcuts')).toBe('F2')
+    expect(anchor.attributes('aria-keyshortcuts')).toContain('F2')
     const event = new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })
     anchor.element.dispatchEvent(event)
     expect(view.emitted('edit')).toHaveLength(1)

@@ -1,7 +1,8 @@
 export type LinkItem = { id: string; url: string; name: string; listId: string | null }
 export type LinkList = { id: string; name: string; parentId: string | null; collapsed: boolean }
-export type LinkCollection = { version: 2; links: LinkItem[]; lists: LinkList[]; favouriteIds: string[] }
+export type LinkCollection = { version: 3; links: LinkItem[]; lists: LinkList[]; favouriteIds: string[]; entryOrder: string[] }
 export type MoveEntry = { kind: 'link' | 'list'; id: string }
+export type EntryPlacement = { id: string; position: 'before' | 'after' }
 
 const unsupported = 'Your saved links use an unsupported format. Your data has been retained.'
 const controls = /[\u0000-\u001f\u007f\u2028\u2029]/
@@ -9,7 +10,7 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 && value === value.trim() && !controls.test(value)
 const name = (value: unknown, required: boolean): value is string => typeof value === 'string' && value.length <= 100 && value === value.trim() && (!required || Boolean(value)) && !controls.test(value)
 
-export const emptyCollection = (): LinkCollection => ({ version: 2, links: [], lists: [], favouriteIds: [] })
+export const emptyCollection = (): LinkCollection => ({ version: 3, links: [], lists: [], favouriteIds: [], entryOrder: [] })
 
 /** URLs are navigation targets only; do not allow executable schemes or embedded credentials. */
 export function normalizeUrl(value: string): string {
@@ -34,7 +35,7 @@ export function normalizeUrl(value: string): string {
 
 /** Read only understood payloads and detach every returned record from storage. */
 export function readCollection(value: unknown): LinkCollection {
-  if (!record(value) || value.version !== 1 && value.version !== 2 || !Array.isArray(value.links) || !Array.isArray(value.lists)) throw new Error(unsupported)
+  if (!record(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 || !Array.isArray(value.links) || !Array.isArray(value.lists)) throw new Error(unsupported)
   const identities = new Set<string>()
   const lists = value.lists.map((item: unknown): LinkList => {
     if (!record(item) || !id(item.id) || identities.has(item.id) || !name(item.name, true) ||
@@ -68,7 +69,7 @@ export function readCollection(value: unknown): LinkCollection {
   })
   // Version 1 had no favourites. Migrate only this known format, without writing during reads.
   let favouriteIds: string[] = []
-  if (value.version === 2) {
+  if (value.version !== 1) {
     if (!Array.isArray(value.favouriteIds)) throw new Error(unsupported)
     const linkIds = new Set(links.map(item => item.id))
     const seen = new Set<string>()
@@ -78,14 +79,44 @@ export function readCollection(value: unknown): LinkCollection {
       return key
     })
   }
-  return { version: 2, links, lists, favouriteIds }
+  // Earlier versions rendered links before lists within each parent. Preserve that
+  // display order while introducing one shared order for both kinds of entry.
+  let entryOrder = [...links.map(item => item.id), ...lists.map(item => item.id)]
+  if (value.version === 3) {
+    if (!Array.isArray(value.entryOrder) || value.entryOrder.length !== identities.size) throw new Error(unsupported)
+    const seen = new Set<string>()
+    entryOrder = value.entryOrder.map((key: unknown) => {
+      if (!id(key) || !identities.has(key) || seen.has(key)) throw new Error(unsupported)
+      seen.add(key)
+      return key
+    })
+  }
+  return { version: 3, links, lists, favouriteIds, entryOrder }
+}
+
+/** The validated collection has one order shared by links and lists in every parent. */
+export function orderedEntries(collection: LinkCollection, parentId: string | null): MoveEntry[] {
+  const entries = new Map<string, MoveEntry>()
+  for (const link of collection.links) {
+    if (link.listId === parentId) entries.set(link.id, { kind: 'link', id: link.id })
+  }
+  for (const list of collection.lists) {
+    if (list.parentId === parentId) entries.set(list.id, { kind: 'list', id: list.id })
+  }
+  return collection.entryOrder.flatMap(key => {
+    const entry = entries.get(key)
+    return entry ? [entry] : []
+  })
 }
 
 /** Parent choices in visual hierarchy order; a moved list cannot target its own subtree. */
 export function listChoices(collection: LinkCollection, excludedId?: string): { id: string; label: string }[] {
   const saved = readCollection(collection)
   const children = new Map<string | null, LinkList[]>()
-  for (const item of saved.lists) {
+  const byId = new Map(saved.lists.map(item => [item.id, item]))
+  for (const key of saved.entryOrder) {
+    const item = byId.get(key)
+    if (!item) continue
     const siblings = children.get(item.parentId) ?? []
     siblings.push(item)
     children.set(item.parentId, siblings)
@@ -108,8 +139,12 @@ export function saveLink(collection: LinkCollection, link: LinkItem): LinkCollec
   if (link.listId !== null && !saved.lists.some(item => item.id === link.listId)) throw new Error('Choose an existing list or Quick links.')
   const next = { ...link, name: link.name.trim(), url: normalizeUrl(link.url) }
   if (!name(next.name, false)) throw new Error('Use a display name on one line, up to 100 characters.')
-  const existing = saved.links.some(item => item.id === next.id)
-  return readCollection({ ...saved, links: existing ? saved.links.map(item => item.id === next.id ? next : item) : [...saved.links, next] })
+  const existing = saved.links.find(item => item.id === next.id)
+  return readCollection({
+    ...saved,
+    links: existing ? saved.links.map(item => item.id === next.id ? next : item) : [...saved.links, next],
+    entryOrder: existing && existing.listId === next.listId ? saved.entryOrder : [...saved.entryOrder.filter(key => key !== next.id), next.id],
+  })
 }
 
 export function saveList(collection: LinkCollection, list: LinkList): LinkCollection {
@@ -124,12 +159,16 @@ export function saveList(collection: LinkCollection, list: LinkList): LinkCollec
       throw new Error('A list cannot be moved into itself or one of its nested lists.')
     }
   }
-  const existing = saved.lists.some(item => item.id === next.id)
-  return readCollection({ ...saved, lists: existing ? saved.lists.map(item => item.id === next.id ? next : item) : [...saved.lists, next] })
+  const existing = saved.lists.find(item => item.id === next.id)
+  return readCollection({
+    ...saved,
+    lists: existing ? saved.lists.map(item => item.id === next.id ? next : item) : [...saved.lists, next],
+    entryOrder: existing && existing.parentId === next.parentId ? saved.entryOrder : [...saved.entryOrder.filter(key => key !== next.id), next.id],
+  })
 }
 
-/** Move only the latest entry's parent, retaining its content and any nested hierarchy. */
-export function moveEntry(collection: LinkCollection, entry: MoveEntry, parentId: string | null): LinkCollection {
+/** Move the latest entry, retaining its content and subtree. Null places it last. */
+export function moveEntry(collection: LinkCollection, entry: MoveEntry, parentId: string | null, placement?: EntryPlacement | null): LinkCollection {
   const saved = readCollection(collection)
   const source = entry.kind === 'link'
     ? saved.links.find(item => item.id === entry.id)
@@ -138,17 +177,35 @@ export function moveEntry(collection: LinkCollection, entry: MoveEntry, parentId
   if (parentId !== null && !saved.lists.some(item => item.id === parentId)) {
     throw new Error('The destination list was removed in another tab. Choose another list.')
   }
-  if (('listId' in source ? source.listId : source.parentId) === parentId) return collection
+  const sameParent = ('listId' in source ? source.listId : source.parentId) === parentId
+  if (placement) {
+    const anchor = saved.links.find(item => item.id === placement.id) ?? saved.lists.find(item => item.id === placement.id)
+    if (!anchor) throw new Error('The destination entry was removed in another tab. Choose another position.')
+    if (('listId' in anchor ? anchor.listId : anchor.parentId) !== parentId) {
+      throw new Error('The destination entry was moved in another tab. Choose another position.')
+    }
+    if (placement.id === entry.id) return collection
+  }
+  if (sameParent && placement === undefined) return collection
+  if (sameParent) {
+    const previous = orderedEntries(saved, parentId).map(item => item.id)
+    const next = previous.filter(key => key !== entry.id)
+    const index = placement ? next.indexOf(placement.id) + (placement.position === 'after' ? 1 : 0) : next.length
+    next.splice(index, 0, entry.id)
+    if (previous.every((key, order) => key === next[order])) return collection
+  }
   const moved = 'listId' in source
     ? saveLink(saved, { ...source, listId: parentId })
     : saveList(saved, { ...source, parentId })
-  if (parentId === null) return moved
-  return { ...moved, lists: moved.lists.map(item => item.id === parentId ? { ...item, collapsed: false } : item) }
+  const entryOrder = moved.entryOrder.filter(key => key !== entry.id)
+  const index = placement ? entryOrder.indexOf(placement.id) + (placement.position === 'after' ? 1 : 0) : entryOrder.length
+  entryOrder.splice(index, 0, entry.id)
+  return { ...moved, entryOrder, lists: moved.lists.map(item => item.id === parentId ? { ...item, collapsed: false } : item) }
 }
 
 export function removeLink(collection: LinkCollection, linkId: string): LinkCollection {
   const saved = readCollection(collection)
-  return { ...saved, links: saved.links.filter(item => item.id !== linkId), favouriteIds: saved.favouriteIds.filter(key => key !== linkId) }
+  return { ...saved, links: saved.links.filter(item => item.id !== linkId), favouriteIds: saved.favouriteIds.filter(key => key !== linkId), entryOrder: saved.entryOrder.filter(key => key !== linkId) }
 }
 
 /** Favourites reference links in their existing lists; their array supplies the independent display order. */
@@ -182,9 +239,12 @@ export function removeList(collection: LinkCollection, listId: string): LinkColl
   const saved = readCollection(collection)
   const removed = saved.lists.find(item => item.id === listId)
   if (!removed) return saved
+  const promoted = orderedEntries(saved, listId).map(item => item.id)
+  const promotedIds = new Set(promoted)
   return readCollection({
     ...saved,
     lists: saved.lists.filter(item => item.id !== listId).map(item => item.parentId === listId ? { ...item, parentId: removed.parentId } : item),
     links: saved.links.map(item => item.listId === listId ? { ...item, listId: removed.parentId } : item),
+    entryOrder: saved.entryOrder.flatMap(key => key === listId ? promoted : promotedIds.has(key) ? [] : [key]),
   })
 }

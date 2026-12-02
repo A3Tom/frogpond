@@ -2,8 +2,10 @@ import { computed, reactive, ref } from 'vue'
 import { importPackage, loadCatalog, loadSource, packageUrl } from './catalog'
 import { ConnectionBroker } from './connections'
 import { selectedConnections } from './connectionSelection'
+import { hotkeysConflict, parseHotkey } from './hotkeys'
 import { PREFIX, readRecord, storageAvailable, subscribeRecords, writeRecord } from './records'
-import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PanelAction, PluginContext, PluginInstance, PluginModule, PluginPreferences, ViewKind } from './sdk'
+import { parseSearchResponse, untilAborted } from './search'
+import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PanelAction, PluginContext, PluginInstance, PluginModule, PluginPreferences, PluginSearch, SearchProviderResult, ViewKind } from './sdk'
 
 export function createPluginRuntime() {
   const packages = ref<InstalledPackage[]>([])
@@ -15,6 +17,8 @@ export function createPluginRuntime() {
   const sources = computed(() => packages.value.filter((pkg): pkg is InstalledSource => pkg.kind === 'data-source'))
   const broker = new ConnectionBroker(() => sources.value, loadSource)
   const activations = new Map<string, { controller: AbortController; pending: Promise<PluginInstance>; cleanups: Set<Dispose>; styles: HTMLLinkElement[] }>()
+  const searchListeners = new Set<() => void>()
+  const controller = new AbortController()
   let onOpenPanel: (id: string) => void = () => {}
   let stopped = false
   let initializing: Promise<void> | undefined
@@ -28,8 +32,9 @@ export function createPluginRuntime() {
     const saved = readRecord<PluginPreferences>(`preferences.${id}`)
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!saved) return defaults(plugin)
-    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || (saved.connectionMode !== undefined && saved.connectionMode !== 'all' && saved.connectionMode !== 'selected') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string')) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
+    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || (saved.connectionMode !== undefined && saved.connectionMode !== 'all' && saved.connectionMode !== 'selected') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string') || (saved.hotkey !== undefined && (typeof saved.hotkey !== 'string' || saved.hotkey !== '' && !parseHotkey(saved.hotkey)))) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
     const pref = { ...defaults(plugin), ...saved }
+    if (pref.hotkey) pref.hotkey = parseHotkey(pref.hotkey)!.value
     if (pref.hidden) pref.enabled = false
     // Compatible package updates may narrow their supported sizes or placement.
     if (plugin?.views.panel) {
@@ -54,6 +59,8 @@ export function createPluginRuntime() {
     if (key === null) {
       for (const id of Object.keys(preferences)) { deactivate(id); restorePreferences(id) }
     } else if (key.startsWith(PREFIX + 'preferences.')) restorePreferences(key.slice((PREFIX + 'preferences.').length))
+    if (key === null || key.startsWith(PREFIX + 'connection.')
+      || plugins.value.some(plugin => plugin.searchable && (key === PREFIX + `plugin.${plugin.id}` || key === PREFIX + `preferences.${plugin.id}`))) notifySearch()
   })
   function updatePreferences(id: string, patch: Partial<PluginPreferences>) {
     try {
@@ -62,8 +69,17 @@ export function createPluginRuntime() {
       const next = { ...saved, ...patch, version: 1,
         ...('connectionIds' in patch && !('connectionMode' in patch) ? { connectionMode: 'selected' as const } : {}) }
       if (next.hidden) next.enabled = false
+      if (next.hotkey) {
+        const parsed = typeof next.hotkey === 'string' ? parseHotkey(next.hotkey) : null
+        if (!parsed) throw new Error('Use a supported keyboard shortcut, such as Mod+K.')
+        next.hotkey = parsed.value
+        if (next.enabled && plugins.value.some(plugin => plugin.id !== id && preferences[plugin.id]?.enabled
+          && !preferences[plugin.id]?.hidden && preferences[plugin.id]?.hotkey && hotkeysConflict(next.hotkey!, preferences[plugin.id]!.hotkey!))) {
+          throw new Error('This shortcut is already used by another enabled plugin. Choose another shortcut.')
+        }
+      }
       writeRecord(`preferences.${id}`, next)
-      if ('enabled' in patch) delete issues[id]
+      if ('enabled' in patch || 'hotkey' in patch) delete issues[id]
     } catch (cause) { issues[id] = message(cause) }
   }
   async function initialize() {
@@ -74,6 +90,7 @@ export function createPluginRuntime() {
         if (stopped) return
         packages.value = catalog.packages
         for (const plugin of plugins.value) restorePreferences(plugin.id)
+        notifySearch()
         // Retain removed packages as visible local records, without running them.
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i)
@@ -89,6 +106,48 @@ export function createPluginRuntime() {
     return initializing
   }
   function message(cause: unknown): string { return cause instanceof Error ? cause.message : 'This local package could not be loaded.' }
+  function notifySearch() {
+    for (const listener of searchListeners) { try { listener() } catch { /* One consumer cannot interrupt the others. */ } }
+  }
+  function searchablePlugin(id: string) {
+    return plugins.value.find(plugin => plugin.id === id && plugin.searchable && preferences[id]?.enabled && !preferences[id]?.hidden)
+  }
+  const search: PluginSearch = {
+    list() {
+      if (stopped) return []
+      return plugins.value.filter(plugin => searchablePlugin(plugin.id)).map(({ id, name }) => ({ id, name }))
+    },
+    async query(providerIds, options = {}) {
+      const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
+      signal.throwIfAborted()
+      if (!Array.isArray(providerIds) || providerIds.some(id => typeof id !== 'string')) throw new Error('Choose valid search providers.')
+      return Promise.all([...new Set(providerIds)].map(async (providerId): Promise<SearchProviderResult> => {
+        const plugin = searchablePlugin(providerId)
+        if (!plugin) return { providerId, items: [], error: 'This search provider is unavailable or disabled.' }
+        const active = activate(plugin)
+        const combined = AbortSignal.any([signal, active.controller.signal])
+        try {
+          const instance = await untilAborted(active.pending, combined)
+          combined.throwIfAborted()
+          const result = await untilAborted(Promise.resolve(instance.search!({ signal: combined, refresh: options.refresh })), combined)
+          combined.throwIfAborted()
+          return { providerId, ...parseSearchResponse(result) }
+        } catch (cause) {
+          signal.throwIfAborted()
+          return { providerId, items: [], error: active.controller.signal.aborted
+            ? issues[providerId] ?? 'This search provider is unavailable or disabled.' : message(cause) }
+        }
+      }))
+    },
+    subscribe(listener) {
+      if (stopped) return () => {}
+      searchListeners.add(listener)
+      return () => { searchListeners.delete(listener) }
+    },
+    open(providerId) {
+      if (!stopped && searchablePlugin(providerId)?.views.panel) onOpenPanel(providerId)
+    },
+  }
   function deactivate(id: string) {
     const active = activations.get(id)
     if (!active) return
@@ -141,6 +200,15 @@ export function createPluginRuntime() {
         if (!connection || !plugin.requires?.some(req => req.sourceId === connection.sourceId && req.capability === capability)) return Promise.resolve({ connectionId: id, status: 'error', error: 'Select a compatible connection in Customize.' })
         return broker.query(id, capability, params, { ...options, signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal })
       },
+      search: {
+        list() { guard(); return search.list() },
+        query(ids, options) {
+          guard()
+          return search.query(ids, { ...options, signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal })
+        },
+        subscribe(listener) { return subscribe(cb => search.subscribe(cb), listener) },
+        open(id) { guard(); search.open(id) },
+      },
       openPanel() { guard(); if (plugin.views.panel) onOpenPanel(plugin.id) },
       reportError(cause) { issues[plugin.id] = message(cause) },
     }
@@ -161,6 +229,10 @@ export function createPluginRuntime() {
           throw new Error(`Plugin ${kind} view does not match its metadata.`)
         }
       }
+      if (!!plugin.searchable !== (typeof instance.search === 'function')) {
+        try { instance.dispose?.() } catch { /* Preserve the useful contract error. */ }
+        throw new Error('Plugin search provider does not match its metadata.')
+      }
       return instance
     })()
     const active = { controller, pending, cleanups, styles }
@@ -168,7 +240,7 @@ export function createPluginRuntime() {
     pending.catch(cause => { if (!controller.signal.aborted) { issues[plugin.id] = message(cause); deactivate(plugin.id) } })
     return active
   }
-  async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void, onPanelActions?: (actions: PanelAction[]) => void): Promise<Dispose> {
+  async function mount(id: string, kind: ViewKind, element: HTMLElement, signal: AbortSignal, onError?: (message: string) => void, onPanelActions?: (actions: PanelAction[]) => void, onFocusHandler?: (handler: (() => void) | undefined) => void): Promise<Dispose> {
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!plugin || !preferences[id]?.enabled || preferences[id]?.hidden) throw new Error('This plugin is unavailable or disabled.')
     const active = activate(plugin)
@@ -185,10 +257,19 @@ export function createPluginRuntime() {
       combined.removeEventListener('abort', dispose)
       active.cleanups.delete(dispose)
       publishActions?.([])
+      onFocusHandler?.(undefined)
       try { cleanup?.() } catch (cause) { issues[id] = message(cause); onError?.(message(cause)) }
       finally { element.replaceChildren() }
     }
     const fail = (cause: unknown) => { issues[id] = message(cause); dispose(); onError?.(message(cause)) }
+    const setFocusHandler = (handler: () => void) => {
+      if (disposed || combined.aborted) return
+      if (typeof handler !== 'function') throw new Error('Invalid view focus handler.')
+      onFocusHandler?.(() => {
+        if (disposed || combined.aborted) return
+        try { handler() } catch (cause) { fail(cause) }
+      })
+    }
     const setPanelActions = (actions: PanelAction[]) => {
       if (disposed || combined.aborted) return
       const ids = new Set<string>()
@@ -211,7 +292,7 @@ export function createPluginRuntime() {
     active.cleanups.add(dispose)
     combined.addEventListener('abort', dispose, { once: true })
     try {
-      const result = await instance[kind]!(element, { kind, signal: combined, reportError: fail,
+      const result = await instance[kind]!(element, { kind, signal: combined, reportError: fail, setFocusHandler,
         ...(publishActions ? { setPanelActions } : {}),
       })
       cleanup = result
@@ -221,10 +302,10 @@ export function createPluginRuntime() {
     } catch (cause) { fail(cause); throw cause }
   }
   function dispose() {
-    stopped = true; unsubscribe(); broker.dispose()
+    stopped = true; controller.abort(); unsubscribe(); searchListeners.clear(); broker.dispose()
     for (const id of activations.keys()) deactivate(id)
   }
-  return { packages, plugins, sources, preferences, issues, error, ready, broker, initialize, updatePreferences, mount, dispose,
+  return { packages, plugins, sources, preferences, issues, error, ready, broker, search, initialize, updatePreferences, mount, dispose,
     setPanelHandler(handler: (id: string) => void) { onOpenPanel = handler } }
 }
 export type PluginRuntime = ReturnType<typeof createPluginRuntime>

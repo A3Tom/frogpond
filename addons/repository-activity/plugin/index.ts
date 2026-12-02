@@ -1,9 +1,11 @@
 import { createApp } from 'vue'
 import type { PluginContext, PluginInstance } from '../../../src/plugins/sdk'
 import RepositoryView from './RepositoryView.vue'
+import { createRepositorySearch } from './search'
 
 export function createPlugin(context: PluginContext): PluginInstance {
   return {
+    search: createRepositorySearch(context),
     panel(element, view) {
       if (view.signal.aborted) return () => {}
       const app = createApp(RepositoryView, { context, view })

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ConnectionBroker } from '../plugins/connections'
 import type { Connection, InstalledSource, SafeConnection } from '../plugins/sdk'
+import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{ sources: InstalledSource[]; broker: ConnectionBroker }>()
 const connections = ref<Connection[]>([])
@@ -74,8 +75,7 @@ onBeforeUnmount(() => { unsubscribe?.(); fields.value = {} })
 </script>
 
 <template>
-  <section class="settings-section connection-manager" aria-labelledby="connections-heading">
-    <h3 id="connections-heading" class="section-label">Connections</h3>
+  <SettingsSection class="connection-manager" title="Connections" description="Shared data sources for your plugins">
     <p v-if="listError" class="manager-error" role="status">{{ listError }}</p>
     <p v-if="!sources.length" class="manager-note">Install a data source to add connections. Each plugin can use the connections you select for it.</p>
     <p v-else-if="!connections.length" class="manager-note">Add a named connection, then share it between your plugins.</p>
@@ -108,7 +108,7 @@ onBeforeUnmount(() => { unsubscribe?.(); fields.value = {} })
       <div class="connection-actions"><button class="soft-button" type="submit" :disabled="!!busy || !source">{{ busy === 'form' ? 'Connecting…' : editingId ? 'Save & connect' : 'Connect' }}</button><button class="text-button" type="button" :disabled="!!busy" @click="closeForm">Cancel</button></div>
     </form>
     <button v-else-if="sources.length" class="soft-button add-connection" type="button" :disabled="!!busy" @click="add">Add connection</button>
-  </section>
+  </SettingsSection>
 </template>
 
 <style scoped>

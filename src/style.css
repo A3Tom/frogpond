@@ -188,6 +188,10 @@ p, h1, h2, h3 { margin: 0; }
 .plugin-panel--drawer.panel-enter-active, .plugin-panel--drawer.panel-leave-active { transition: opacity .22s ease, transform .26s cubic-bezier(.2,.7,.2,1); }
 .plugin-panel--drawer.panel-enter-from, .plugin-panel--drawer.panel-leave-to { opacity: 0; transform: translateX(calc(100% + 24px)); }
 .plugin-panel--drawer.plugin-panel--left.panel-enter-from, .plugin-panel--drawer.plugin-panel--left.panel-leave-to { transform: translateX(calc(-100% - 24px)); }
+.plugin-panel.plugin-panel--dialog { position: fixed; top: max(16px, min(22svh, 180px)); left: 50%; right: auto; bottom: auto; width: min(580px, calc(100vw - 32px)); max-width: none; max-height: calc(100svh - min(22svh, 180px) - 32px); transform: translateX(-50%); }
+.plugin-panel--dialog.plugin-panel--wide { width: min(720px, calc(100vw - 32px)); }
+.plugin-panel--dialog > .panel-header { flex-shrink: 0; }
+.plugin-panel--dialog.panel-enter-from, .plugin-panel--dialog.panel-leave-to { transform: translate(-50%, 8px); }
 .plugin-view { min-height: 0; padding: 0 24px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffffff25 transparent; overflow-wrap: anywhere; }
 .plugin-widgets { position: absolute; inset: 106px 30px 205px; pointer-events: none; display: flex; justify-content: space-between; gap: 20px; }
 .widget-column { display: flex; flex-direction: column; gap: 16px; width: min(25vw, 310px); overflow-y: auto; scrollbar-width: thin; pointer-events: none; }

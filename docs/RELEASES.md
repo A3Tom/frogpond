@@ -9,7 +9,7 @@ In GitHub, open **Actions → Build release artifacts**, select a successful run
 | File | Contents |
 | --- | --- |
 | `frogpond-<version>-core.zip` | Clock, photos, tasks, and the plugin host with an empty package catalog |
-| `frogpond-<version>-bundled.zip` | Core plus Links, Repositories, Pipelines, and the GitHub/local/Azure DevOps sources |
+| `frogpond-<version>-bundled.zip` | Core plus Links, Repositories, Pipelines, Fuzzy Find, and the GitHub/local/Azure DevOps sources |
 | `SHA256SUMS` | SHA-256 checksums for both ZIPs |
 
 Extract the chosen extension ZIP into a permanent folder, then [load that folder unpacked](USAGE.md#install). `manifest.json` is at the ZIP's root. Keep the extracted folder in place; to update, replace its files, click **Reload** on the extension card, and open a fresh new tab.
@@ -32,7 +32,7 @@ npm run release:test
 npm run release
 ```
 
-Outputs go into the gitignored `releases/` directory. The [release script](../scripts/release.mjs) builds core in temporary staging and explicitly compiles the six bundled packages from their current source. It rebuilds the two add-on projects in their usual build directories. It does not read or change `.frogpond-addons/`, restore private packages, or replace your installed `dist/`.
+Outputs go into the gitignored `releases/` directory. The [release script](../scripts/release.mjs) builds core in temporary staging and explicitly compiles the seven bundled packages from their current source. It rebuilds the three add-on projects in their usual build directories. It does not read or change `.frogpond-addons/`, restore private packages, or replace your installed `dist/`.
 
 Both variants are verified before packaging. ZIP entries use fixed timestamps and permissions, and `SHA256SUMS` identifies the resulting archives.
 

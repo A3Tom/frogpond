@@ -51,6 +51,9 @@ jobs:
       - name: Test Links add-on
         run: npm --prefix addons/curated-links test
 
+      - name: Test Fuzzy Find add-on
+        run: npm --prefix addons/fuzzy-finder test
+
       - name: Test repositories, pipelines, and local helper
         run: npm --prefix addons/repository-activity test
 

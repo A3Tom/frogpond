@@ -14,6 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const bundledPackages = [
   { id: 'azure.devops', directory: 'addons/repository-activity/dist/azure-source' },
   { id: 'curated.links', directory: 'addons/curated-links/dist' },
+  { id: 'fuzzy.finder', directory: 'addons/fuzzy-finder/dist' },
   { id: 'github.repositories', directory: 'addons/repository-activity/dist/github-source' },
   { id: 'local.repositories', directory: 'addons/repository-activity/dist/local-source' },
   { id: 'pipeline.activity', directory: 'addons/repository-activity/dist/pipelines-plugin' },
@@ -53,6 +54,7 @@ async function main() {
     assert.deepEqual(verifiedCore.packages, [], 'Core release must contain no installed packages')
 
     await npm('--prefix', 'addons/curated-links', 'run', 'build')
+    await npm('--prefix', 'addons/fuzzy-finder', 'run', 'build')
     await npm('--prefix', 'addons/repository-activity', 'run', 'build')
     await cp(core, bundled, { recursive: true })
     const packages = await assemblePackages(bundled, bundledPackages.map(pkg => path.join(root, pkg.directory)))

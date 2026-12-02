@@ -20,7 +20,8 @@ afterEach(() => {
 
 function savedLinks(): LinkCollection {
   return {
-    version: 2,
+    version: 3,
+    entryOrder: ['first', 'second', 'third', 'other', 'work'],
     lists: [{ id: 'work', name: 'Work', parentId: null, collapsed: true }],
     links: [
       { id: 'first', name: 'First favourite', url: 'https://example.com/first', listId: 'work' },

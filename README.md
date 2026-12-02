@@ -32,7 +32,7 @@ Open **Customize** to set your name, clock, layout, and background dimming. Open
 
 Your settings and tasks stay in this browser profile. No account or cloud sync. The bundled landscapes, clock, and tasks work offline.
 
-Want more? Add [Links](addons/curated-links/README.md) or [Repositories and Pipelines](addons/repository-activity/README.md), then enable them in **Customize**.
+Want more? Add [Links](addons/curated-links/README.md), [Repositories and Pipelines](addons/repository-activity/README.md), or [Fuzzy Find](addons/fuzzy-finder/README.md), then enable them in **Customize**.
 
 ## Working on Frogpond?
 

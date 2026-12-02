@@ -24,6 +24,12 @@ The add-on builds five independent API-v1 packages:
 
 Each source works alone. Multiple named connections are supported, including separate GitHub accounts, local repository roots, and Azure DevOps organizations/projects. Credentials remain in the source connection; the view receives only normalized repository data. The source code lives here, and the installer keeps compiled copies in Frogpond's gitignored durable package store. The cloud sources each expose `repository-activity` and `pipelines`, so both drawers can share the same named connections and credentials. Local repositories provide repository activity only.
 
+## Fuzzy search
+
+Enable **Fuzzy finder** and **Repositories** in Customize, then choose **Repositories** among the finder's search providers. Search includes recent repositories from the Repositories plugin's selected connections and valid saved favourites, even before opening its drawer. Repository names, relative directory names, branches, and connection names are searchable. Results retain the connection identity, so matching repositories in separate accounts or local clones remain distinct.
+
+Search shares the connection broker's cache and requests with the drawer. Refresh is explicit; there is no polling. A failed connection retains usable stale repositories and reports a recoverable warning while other connections remain searchable. Reconfiguring, removing, or disconnecting a connection hides its old results. Web results open their remote; a local-only repository without a web remote opens the Repositories drawer. Disable this provider independently of Links in the finder settings.
+
 ## Build and install
 
 Run these commands from the Frogpond checkout, using its supported Node version and existing npm lockfile. `npm install` at the checkout root supplies the build/test dependencies; there is no additional add-on dependency installation.
