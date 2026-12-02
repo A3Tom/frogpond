@@ -83,7 +83,7 @@ describe('global configuration manifests', () => {
     await applyConfigManifest(exported)
     expect(readRecord('preferences.fuzzy.finder')).toEqual(saved)
     expect(readRecord('plugin.fuzzy.finder')).toEqual({ version: 1, disabledProviderIds: ['curated.links'] })
-    exported.addons['preferences.fuzzy.finder'] = { version: 1, value: { ...saved, hotkey: 'K' } }
+    exported.addons['preferences.fuzzy.finder'] = { version: 1, value: { ...saved, hotkey: 'Ctrl+Unknown' } }
     await expect(applyConfigManifest(exported)).rejects.toThrow('preferences.fuzzy.finder')
     expect(readRecord('preferences.fuzzy.finder')).toEqual(saved)
   })

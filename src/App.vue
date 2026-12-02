@@ -9,10 +9,12 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import PanelShell from './components/PanelShell.vue'
 import PluginView from './components/PluginView.vue'
 import PluginManager from './components/PluginManager.vue'
+import HotbarSettings from './components/HotbarSettings.vue'
 import ConnectionManager from './components/ConnectionManager.vue'
 import ConfigManager from './components/ConfigManager.vue'
 import { createPluginRuntime } from './plugins/runtime'
-import { matchesHotkey } from './plugins/hotkeys'
+import { matchesHotkey, parseHotkey } from './plugins/hotkeys'
+import { getHotbarPlugins, getPluginHotkeys, reorderHotbar } from './plugins/hotbar'
 import type { PanelAction, Side } from './plugins/sdk'
 import { useWorkspace } from './composables/useWorkspace'
 import { useClock } from './composables/useClock'
@@ -51,9 +53,51 @@ const panelPlugin = computed(() => {
   return installedPlugins.value.find(plugin => plugin.id === id && preferences[id]?.enabled)
 })
 const pluginPanels = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && plugin.views.panel))
+const hotbarPlugins = computed(() => getHotbarPlugins(installedPlugins.value, preferences))
+const pluginHotkeys = computed(() => getPluginHotkeys(installedPlugins.value, preferences))
+function ariaShortcut(shortcut?: string) {
+  if (!shortcut) return undefined
+  return shortcut.startsWith('Mod+')
+    ? `${shortcut.replace('Mod+', 'Control+')} ${shortcut.replace('Mod+', 'Meta+')}`
+    : shortcut.replace('Ctrl+', 'Control+')
+}
+const draggedPluginId = ref<string | null>(null)
+const dragTargetId = ref<string | null>(null)
+function reorderHotbarPlugins(fromId: string, toId: string) {
+  const current = hotbarPlugins.value.map(plugin => plugin.id)
+  const reordered = reorderHotbar(current, fromId, toId)
+  if (reordered.every((id, index) => id === current[index])) return
+  reordered.forEach((id, hotbarPosition) => plugins.updatePreferences(id, { hotbarPosition }))
+}
+function startHotbarDrag(event: DragEvent, id: string) {
+  draggedPluginId.value = id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', id)
+  }
+}
+function endHotbarDrag() { draggedPluginId.value = null; dragTargetId.value = null }
+function dropHotbarPlugin(id: string) {
+  if (draggedPluginId.value) reorderHotbarPlugins(draggedPluginId.value, id)
+  endHotbarDrag()
+}
 const widgetPlugins = computed(() => installedPlugins.value.filter(plugin => preferences[plugin.id]?.enabled && preferences[plugin.id]?.widget && plugin.views.widget))
 const clockWidgetPlugins = computed(() => widgetPlugins.value.filter(plugin => preferences[plugin.id]?.widgetSide === 'clock'))
 const sideWidgetPlugins = computed(() => widgetPlugins.value.filter(plugin => preferences[plugin.id]?.widgetSide !== 'clock'))
+const dialogPanel = computed(() => panel.value?.startsWith('plugin:') && panelPlugin.value?.views.panel?.presentation === 'dialog')
+const focusedWidgetId = ref<string | null>(null)
+const focusedDialogWidget = computed(() => panel.value ? undefined : widgetPlugins.value.find(plugin => plugin.id === focusedWidgetId.value && plugin.views.panel?.presentation === 'dialog'))
+function syncFocusedWidget() {
+  focusedWidgetId.value = document.activeElement?.closest<HTMLElement>('[data-dialog-widget]')?.dataset.dialogWidget ?? null
+}
+function deferWidgetFocus() { queueMicrotask(syncFocusedWidget) }
+function dismissDialog() {
+  if (dialogPanel.value) closePanel()
+  else {
+    if (document.activeElement?.closest('[data-dialog-widget]')) (document.activeElement as HTMLElement).blur()
+    focusedWidgetId.value = null
+  }
+}
 const widgetSides: Side[] = ['left', 'right']
 watch(panelPlugin, (plugin) => { if (!plugin && (panel.value?.startsWith('plugin:') || panel.value?.startsWith('configure:'))) closePanel() })
 const surface = ref<HTMLElement>()
@@ -100,8 +144,22 @@ function handlePointer(event: PointerEvent) {
 function handleKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing) return
   if (event.key === 'Escape' && panel.value) { closePanel(); return }
+  if (event.key === 'Escape' && focusedDialogWidget.value) { dismissDialog(); return }
   if ((event.target as Element | null)?.closest?.('[data-hotkey-input]')) return
-  const plugin = pluginPanels.value.find(item => !preferences[item.id]?.hidden && matchesHotkey(event, preferences[item.id]?.hotkey ?? ''))
+  const target = event.target instanceof Element ? event.target : null
+  const plugin = pluginPanels.value.find(item => {
+    const shortcut = pluginHotkeys.value[item.id] ?? ''
+    if (!matchesHotkey(event, shortcut)) return false
+    const parsed = parseHotkey(shortcut)!
+    if (!parsed.ctrl && !parsed.alt && !parsed.meta && !parsed.mod) {
+      // Preserve typing and selection inside native and plugin-owned editors.
+      if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="slider"], [role="spinbutton"], [role="combobox"], [role="listbox"], [role="menu"], [role="tree"]')) return false
+      // Buttons and links still accept their usual activation and navigation keys.
+      if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(parsed.key)
+        && target?.closest('button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]')) return false
+    }
+    return true
+  })
   if (!plugin) return
   event.preventDefault()
   if (preferences[plugin.id]?.widget && plugin.views.widget) {
@@ -128,7 +186,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
 </script>
 
 <template>
-  <main ref="surface" class="new-tab" :class="{ 'todos-on-left': state.settings.todoPosition === 'left' }">
+  <main ref="surface" class="new-tab" :class="{ 'todos-on-left': state.settings.todoPosition === 'left', 'new-tab--clock-search': focusedDialogWidget && preferences[focusedDialogWidget.id]?.widgetSide === 'clock', 'new-tab--side-search': focusedDialogWidget && preferences[focusedDialogWidget.id]?.widgetSide !== 'clock' }" @focusin="syncFocusedWidget" @focusout="deferWidgetFocus">
     <PhotoBackground :photo="dailyPhoto" :overlay="state.settings.overlay" @fallback="fallback = $event" />
     <header class="page-header">
       <div class="wordmark" role="img" aria-label="Frogpond" title="Frogpond"><AppIcon name="leaf" :size="24" /><span v-if="!state.settings.frogpondIconOnly">frogpond</span></div>
@@ -137,7 +195,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
 
     <ClockWidget :time="time" :period="period" :date-label="dateLabel" :greeting="greeting" :settings="state.settings">
       <div v-if="clockWidgetPlugins.length" class="clock-widgets">
-        <section v-for="plugin in clockWidgetPlugins" :key="plugin.id" class="clock-plugin-widget" :class="`clock-plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
+        <section v-for="plugin in clockWidgetPlugins" :key="plugin.id" class="clock-plugin-widget" :class="[`clock-plugin-widget--${preferences[plugin.id]?.widgetSize}`, { 'plugin-widget--dialog': plugin.views.panel?.presentation === 'dialog', 'plugin-widget--active': focusedDialogWidget?.id === plugin.id }]" :data-dialog-widget="plugin.views.panel?.presentation === 'dialog' ? plugin.id : undefined" :aria-label="`${plugin.name} widget`">
           <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="focusRequests[`${plugin.id}:widget`]" @focused="consumePluginFocus(plugin.id, 'widget', $event)" />
         </section>
       </div>
@@ -145,8 +203,8 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
 
     <div v-if="sideWidgetPlugins.length" class="plugin-widgets">
       <div v-for="side in widgetSides" :key="side" class="widget-column" :class="`widget-column--${side}`">
-        <section v-for="plugin in sideWidgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="`plugin-widget--${preferences[plugin.id]?.widgetSize}`" :aria-label="`${plugin.name} widget`">
-          <header><h2>{{ plugin.name }}</h2><button v-if="plugin.views.panel" class="text-button" type="button" :aria-label="`Open ${plugin.name}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">Open</button></header>
+        <section v-for="plugin in sideWidgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="[`plugin-widget--${preferences[plugin.id]?.widgetSize}`, { 'plugin-widget--dialog': plugin.views.panel?.presentation === 'dialog', 'plugin-widget--active': focusedDialogWidget?.id === plugin.id }]" :data-dialog-widget="plugin.views.panel?.presentation === 'dialog' ? plugin.id : undefined" :aria-label="`${plugin.name} widget`">
+          <header v-if="plugin.views.panel?.presentation !== 'dialog'"><h2>{{ plugin.name }}</h2><button v-if="plugin.views.panel" class="text-button" type="button" :aria-label="`Open ${plugin.name}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">Open</button></header>
           <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="focusRequests[`${plugin.id}:widget`]" @focused="consumePluginFocus(plugin.id, 'widget', $event)" />
         </section>
       </div>
@@ -155,22 +213,24 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
     <Transition name="panel"><TodoPanel v-if="panel === 'todos' && state.settings.showTodos" id="todo-panel" @close="closePanel" /></Transition>
     <Transition name="panel"><SettingsPanel v-if="panel === 'settings'" id="settings-panel" :settings="state.settings" @close="closePanel" @update="updateSettings">
       <p v-if="pluginError" class="fp-error" role="status">{{ pluginError }}</p>
+      <HotbarSettings :plugins="installedPlugins" :preferences="preferences" :issues="issues" @update="plugins.updatePreferences" @reorder="reorderHotbarPlugins" />
       <PluginManager :plugins="installedPlugins" :sources="sources" :preferences="preferences" :issues="issues" :broker="broker" @update="plugins.updatePreferences" @configure="togglePanel(`configure:${$event}`)" />
       <ConnectionManager :sources="sources" :broker="broker" />
       <ConfigManager :workspace="state" :installed-package-ids="plugins.packages.value.map(pkg => pkg.id)" :apply-manifest="importConfiguration" />
     </SettingsPanel></Transition>
+    <Transition name="search-backdrop"><div v-if="dialogPanel || focusedDialogWidget" class="plugin-dialog-backdrop" aria-hidden="true" @pointerdown.prevent="dismissDialog" /></Transition>
     <Transition name="panel">
-      <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`, { 'plugin-panel--drawer': panelPlugin.views.panel?.presentation === 'drawer' && !panel?.startsWith('configure:'), 'plugin-panel--dialog': panelPlugin.views.panel?.presentation === 'dialog' && !panel?.startsWith('configure:') }]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" :actions="panelActions" @close="closePanel">
+      <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`, { 'plugin-panel--drawer': panelPlugin.views.panel?.presentation === 'drawer' && !panel?.startsWith('configure:'), 'plugin-panel--dialog': dialogPanel }]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" :actions="panelActions" :chromeless="!!dialogPanel" @close="closePanel">
         <PluginView :runtime="plugins" :plugin-id="panelPlugin.id" :kind="panel?.startsWith('configure:') ? 'settings' : 'panel'" :focus-request="panel?.startsWith('plugin:') ? focusRequests[`${panelPlugin.id}:panel`] : undefined" :on-panel-actions="publishPanelActions" @focused="consumePluginFocus(panelPlugin.id, 'panel', $event)" />
       </PanelShell>
     </Transition>
 
     <p v-if="storageError" class="storage-notice" role="status"><AppIcon name="info" :size="16" />{{ storageError }}</p>
-    <footer class="page-footer" :class="{ 'page-footer--with-plugins': pluginPanels.length }">
+    <footer class="page-footer" :class="{ 'page-footer--with-plugins': hotbarPlugins.length }">
       <button class="location-button chrome-button" :class="{ 'chrome-button--icon-only': state.settings.locationIconOnly, 'chrome-button--right': state.settings.todoPosition === 'left' }" type="button" :aria-label="locationButtonLabel" :title="locationButtonLabel" aria-controls="photo-panel" :aria-expanded="panel === 'photo'" data-panel-trigger @click="togglePanel('photo', $event)"><AppIcon name="pin" :size="24" /><span v-if="!state.settings.locationIconOnly"><span class="location-name">{{ photo.location }}, {{ photo.country }}</span><span class="location-hint">About this place <AppIcon name="info" :size="12" /></span></span></button>
-      <nav v-if="pluginPanels.length" class="plugin-launcher" aria-label="Plugin panels">
+      <nav v-if="hotbarPlugins.length" class="plugin-launcher" aria-label="Plugin panels">
         <div class="plugin-launcher-items">
-          <button v-for="plugin in pluginPanels" :key="plugin.id" class="plugin-launcher-button" type="button" :aria-label="plugin.name" :title="plugin.name" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">
+          <button v-for="plugin in hotbarPlugins" :key="plugin.id" class="plugin-launcher-button" :class="{ 'plugin-launcher-button--dragging': draggedPluginId === plugin.id, 'plugin-launcher-button--drop-target': draggedPluginId && draggedPluginId !== plugin.id && dragTargetId === plugin.id }" type="button" :aria-label="plugin.name" :title="pluginHotkeys[plugin.id] ? `${plugin.name} (${pluginHotkeys[plugin.id]})` : plugin.name" :aria-keyshortcuts="ariaShortcut(pluginHotkeys[plugin.id])" :aria-controls="`plugin-${plugin.id}`" :aria-expanded="panel === `plugin:${plugin.id}`" draggable="true" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)" @dragstart="startHotbarDrag($event, plugin.id)" @dragover.prevent="dragTargetId = plugin.id" @drop.prevent.stop="dropHotbarPlugin(plugin.id)" @dragend="endHotbarDrag">
             <AppIcon v-if="plugin.icon" :name="plugin.icon" :size="21" />
             <span v-if="!plugin.icon" class="plugin-launcher-label">{{ plugin.name }}</span>
           </button>

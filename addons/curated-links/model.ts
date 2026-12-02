@@ -1,6 +1,6 @@
 export type LinkItem = { id: string; url: string; name: string; listId: string | null }
 export type LinkList = { id: string; name: string; parentId: string | null; collapsed: boolean }
-export type LinkCollection = { version: 3; links: LinkItem[]; lists: LinkList[]; favouriteIds: string[]; entryOrder: string[] }
+export type LinkCollection = { version: 4; links: LinkItem[]; lists: LinkList[]; favouriteIds: string[]; entryOrder: string[]; openInNewTab: boolean }
 export type MoveEntry = { kind: 'link' | 'list'; id: string }
 export type EntryPlacement = { id: string; position: 'before' | 'after' }
 
@@ -10,7 +10,7 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 120 && value === value.trim() && !controls.test(value)
 const name = (value: unknown, required: boolean): value is string => typeof value === 'string' && value.length <= 100 && value === value.trim() && (!required || Boolean(value)) && !controls.test(value)
 
-export const emptyCollection = (): LinkCollection => ({ version: 3, links: [], lists: [], favouriteIds: [], entryOrder: [] })
+export const emptyCollection = (): LinkCollection => ({ version: 4, links: [], lists: [], favouriteIds: [], entryOrder: [], openInNewTab: true })
 
 /** URLs are navigation targets only; do not allow executable schemes or embedded credentials. */
 export function normalizeUrl(value: string): string {
@@ -35,7 +35,13 @@ export function normalizeUrl(value: string): string {
 
 /** Read only understood payloads and detach every returned record from storage. */
 export function readCollection(value: unknown): LinkCollection {
-  if (!record(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 || !Array.isArray(value.links) || !Array.isArray(value.lists)) throw new Error(unsupported)
+  if (!record(value) || value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 || !Array.isArray(value.links) || !Array.isArray(value.lists)) throw new Error(unsupported)
+  // Existing collections keep the original new-tab behaviour until changed explicitly.
+  let openInNewTab = true
+  if (value.version === 4) {
+    if (typeof value.openInNewTab !== 'boolean') throw new Error(unsupported)
+    openInNewTab = value.openInNewTab
+  }
   const identities = new Set<string>()
   const lists = value.lists.map((item: unknown): LinkList => {
     if (!record(item) || !id(item.id) || identities.has(item.id) || !name(item.name, true) ||
@@ -82,7 +88,7 @@ export function readCollection(value: unknown): LinkCollection {
   // Earlier versions rendered links before lists within each parent. Preserve that
   // display order while introducing one shared order for both kinds of entry.
   let entryOrder = [...links.map(item => item.id), ...lists.map(item => item.id)]
-  if (value.version === 3) {
+  if (value.version === 3 || value.version === 4) {
     if (!Array.isArray(value.entryOrder) || value.entryOrder.length !== identities.size) throw new Error(unsupported)
     const seen = new Set<string>()
     entryOrder = value.entryOrder.map((key: unknown) => {
@@ -91,7 +97,7 @@ export function readCollection(value: unknown): LinkCollection {
       return key
     })
   }
-  return { version: 3, links, lists, favouriteIds, entryOrder }
+  return { version: 4, links, lists, favouriteIds, entryOrder, openInNewTab }
 }
 
 /** The validated collection has one order shared by links and lists in every parent. */

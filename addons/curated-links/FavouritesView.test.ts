@@ -20,7 +20,8 @@ afterEach(() => {
 
 function savedLinks(): LinkCollection {
   return {
-    version: 3,
+    version: 4,
+    openInNewTab: true,
     entryOrder: ['first', 'second', 'third', 'other', 'work'],
     lists: [{ id: 'work', name: 'Work', parentId: null, collapsed: true }],
     links: [
@@ -77,6 +78,23 @@ function tile(view: VueWrapper, id: string) {
 }
 
 describe('favourite quick links widget', () => {
+  it('uses the saved tab preference, preserves it when reordering, and updates from shared storage', async () => {
+    const state = setup({ ...savedLinks(), openInNewTab: false })
+    const view = state.open()
+    await flushPromises()
+    expect(view.findAll('[data-favourite-id]').map(link => link.attributes('target'))).toEqual(['_self', '_self', '_self'])
+    expect(state.write).not.toHaveBeenCalled()
+
+    await view.get('[data-favourite-id="third"]').trigger('keydown', { key: 'ArrowRight', altKey: true })
+    expect(state.saved().openInNewTab).toBe(false)
+    expect(state.saved().favouriteIds).toEqual(['first', 'third', 'second'])
+
+    state.update({ ...state.saved(), openInNewTab: true })
+    await flushPromises()
+    expect(view.findAll('[data-favourite-id]').map(link => link.attributes('target'))).toEqual(['_blank', '_blank', '_blank'])
+    expect(state.write).toHaveBeenCalledOnce()
+  })
+
   it('shows only favourites in their saved order, including links in collapsed lists', async () => {
     const state = setup()
     const view = state.open()

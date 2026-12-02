@@ -51,17 +51,20 @@ describe('curated link entry', () => {
     view.unmount()
   })
 
-  it('identifies the link’s edit action and keeps it visible while managing', async () => {
+  it('shows the favourite to the left of edit while managing', async () => {
     const view = mount(LinkEntry, { props: { link, details, managing: false } })
+    expect(view.find('.cl-edit-button').exists()).toBe(false)
+    expect(view.element.lastElementChild).toBe(view.get('.cl-favourite-button').element)
+    await view.setProps({ managing: true })
     const edit = view.get('button[aria-label="Edit Reference documentation"]')
-    expect(edit.classes()).toContain('cl-edit-button')
-    expect(edit.classes()).not.toContain('cl-edit-visible')
+    expect(view.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['Favourite Reference documentation', 'Edit Reference documentation'])
+    expect(view.get('.cl-favourite-button').classes()).toContain('cl-favourite-visible')
+    expect(view.get('.cl-favourite-button').element.nextElementSibling).toBe(edit.element)
+    expect(view.element.lastElementChild).toBe(edit.element)
     await edit.trigger('click')
     expect(view.emitted('edit')).toHaveLength(1)
-    await view.setProps({ managing: true })
-    expect(edit.classes()).toContain('cl-edit-visible')
     await view.setProps({ managing: false })
-    expect(edit.classes()).not.toContain('cl-edit-visible')
+    expect(view.find('.cl-edit-button').exists()).toBe(false)
     view.unmount()
   })
 

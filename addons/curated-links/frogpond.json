@@ -9,6 +9,7 @@
   "icon": "links",
   "searchable": true,
   "views": {
+    "settings": true,
     "widget": {
       "sizes": ["regular"],
       "positions": ["clock"]

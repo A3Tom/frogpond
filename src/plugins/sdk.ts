@@ -24,7 +24,7 @@ interface PackageBase {
 export interface PluginMetadata extends PackageBase {
   kind: 'plugin'
   /** A host-rendered icon replaces the launcher's visible name. */
-  icon?: 'repository' | 'links' | 'pipelines'
+  icon?: 'repository' | 'links' | 'pipelines' | 'search'
   views: {
     panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' | 'dialog' }
     widget?: { sizes: WidgetSize[]; positions: WidgetPosition[] }
@@ -59,7 +59,11 @@ export interface PluginPreferences {
   connectionIds: string[]
   /** Explicit selection overrides a plugin's all-connections default. */
   connectionMode?: 'all' | 'selected'
-  /** Page-local shortcut to reveal and focus this plugin. */
+  /** Show the enabled panel in the hotbar. Omitted means shown. */
+  showInHotbar?: boolean
+  /** User ordering before panel plugins without a saved position. */
+  hotbarPosition?: number
+  /** Page-local shortcut; omitted follows the hotbar digit, empty disables it. */
   hotkey?: string
 }
 export interface Connection {
@@ -102,10 +106,20 @@ export interface SearchItem {
   url?: string
 }
 export interface SearchProvider { id: string; name: string }
-export interface SearchRequest { signal: AbortSignal; refresh?: boolean }
+export interface SearchRequest {
+  signal: AbortSignal
+  refresh?: boolean
+  /** Optionally publish complete intermediate snapshots, such as cached items, before returning the final response. */
+  onUpdate?: (response: SearchItem[] | SearchResponse) => void
+}
 export interface SearchResponse { items: SearchItem[]; error?: string }
 export interface SearchProviderResult extends SearchResponse { providerId: string }
-export interface SearchOptions { signal?: AbortSignal; refresh?: boolean }
+export interface SearchOptions {
+  signal?: AbortSignal
+  refresh?: boolean
+  /** Receives intermediate snapshots and each provider's final result as soon as it is available. */
+  onUpdate?: (result: SearchProviderResult) => void
+}
 export interface PluginSearch {
   list(): SearchProvider[]
   query(providerIds: string[], options?: SearchOptions): Promise<SearchProviderResult[]>

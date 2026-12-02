@@ -175,6 +175,8 @@ p, h1, h2, h3 { margin: 0; }
 .plugin-launcher-button[aria-expanded=true] { background: #c4d7b412; color: #f3f8ee; }
 .plugin-launcher-button[aria-expanded=true]::after { opacity: 1; }
 .plugin-launcher-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-launcher-button--dragging { opacity: .45; }
+.plugin-launcher-button--drop-target { border-color: var(--accent); background: #c4d7b412; }
 .plugin-panel { right: 30px; bottom: calc(var(--footer-bottom) + var(--plugin-launcher-height) + 12px); width: 366px; max-width: calc(100% - 40px); max-height: calc(100svh - var(--footer-bottom) - var(--plugin-launcher-height) - 36px); display: flex; flex-direction: column; border-color: #c4d7b43d; }
 .plugin-panel::before { content: ''; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: linear-gradient(90deg, transparent, #d8e7ccb3, transparent); pointer-events: none; }
 .plugin-panel > .panel-header { background: linear-gradient(180deg, #c4d7b40c, transparent); }
@@ -188,9 +190,10 @@ p, h1, h2, h3 { margin: 0; }
 .plugin-panel--drawer.panel-enter-active, .plugin-panel--drawer.panel-leave-active { transition: opacity .22s ease, transform .26s cubic-bezier(.2,.7,.2,1); }
 .plugin-panel--drawer.panel-enter-from, .plugin-panel--drawer.panel-leave-to { opacity: 0; transform: translateX(calc(100% + 24px)); }
 .plugin-panel--drawer.plugin-panel--left.panel-enter-from, .plugin-panel--drawer.plugin-panel--left.panel-leave-to { transform: translateX(calc(-100% - 24px)); }
-.plugin-panel.plugin-panel--dialog { position: fixed; top: max(16px, min(22svh, 180px)); left: 50%; right: auto; bottom: auto; width: min(580px, calc(100vw - 32px)); max-width: none; max-height: calc(100svh - min(22svh, 180px) - 32px); transform: translateX(-50%); }
+.plugin-panel.plugin-panel--dialog { position: fixed; top: max(16px, min(22svh, 180px)); left: 50%; right: auto; bottom: auto; width: min(580px, calc(100vw - 32px)); max-width: none; max-height: calc(100svh - min(22svh, 180px) - 32px); transform: translateX(-50%); border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible; }
 .plugin-panel--dialog.plugin-panel--wide { width: min(720px, calc(100vw - 32px)); }
-.plugin-panel--dialog > .panel-header { flex-shrink: 0; }
+.plugin-panel--dialog::before { display: none; }
+.plugin-panel--dialog > .plugin-view { padding: 0; overflow: visible; }
 .plugin-panel--dialog.panel-enter-from, .plugin-panel--dialog.panel-leave-to { transform: translate(-50%, 8px); }
 .plugin-view { min-height: 0; padding: 0 24px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffffff25 transparent; overflow-wrap: anywhere; }
 .plugin-widgets { position: absolute; inset: 106px 30px 205px; pointer-events: none; display: flex; justify-content: space-between; gap: 20px; }
@@ -293,6 +296,20 @@ p, h1, h2, h3 { margin: 0; }
   .new-tab:has(.plugin-widgets) .clock-time--seconds { font-size: 64px; }
   .new-tab:has(.plugin-widgets) .clock-greeting { font-size: 19px; margin-top: 8px; }
 }
+/* Dialog search owns its bar/results surfaces; the host dims and dismisses the page. */
+.plugin-dialog-backdrop { position: fixed; inset: 0; z-index: 4; background: #030a07a6; }
+.search-backdrop-enter-active, .search-backdrop-leave-active { transition: opacity .16s; }
+.search-backdrop-enter-from, .search-backdrop-leave-to { opacity: 0; }
+.plugin-widget--dialog { border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.plugin-widget--dialog .plugin-view { padding: 0; max-height: none; overflow: visible; }
+.new-tab--clock-search .clock-widget, .new-tab--side-search .plugin-widgets { z-index: 6; }
+.new-tab--clock-search .clock-widgets, .new-tab--side-search .plugin-widgets,
+.new-tab--side-search .widget-column:has(.plugin-widget--active) { overflow: visible; }
+.new-tab--side-search .widget-column:has(.plugin-widget--active) { position: relative; z-index: 1; }
+.plugin-widget--active { position: relative; z-index: 1; }
+.new-tab--clock-search .clock-widget > :not(.clock-widgets),
+.new-tab--clock-search .clock-plugin-widget:not(.plugin-widget--active),
+.new-tab--side-search .plugin-widget:not(.plugin-widget--active) { filter: brightness(.35); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }

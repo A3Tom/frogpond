@@ -2,6 +2,7 @@
   "id": "fuzzy.finder",
   "kind": "plugin",
   "name": "Fuzzy Find",
+  "icon": "search",
   "version": "1.0.0",
   "apiVersion": 1,
   "entry": "index.js",

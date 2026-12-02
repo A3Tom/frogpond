@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ConnectionBroker } from '../plugins/connections'
 import { compatibleConnections, connectionMode } from '../plugins/connectionSelection'
-import { parseHotkey } from '../plugins/hotkeys'
+import { getHotbarPlugins, getPluginHotkeys } from '../plugins/hotbar'
 import type { InstalledPlugin, InstalledSource, PluginPreferences, SafeConnection, WidgetPosition } from '../plugins/sdk'
 import SettingsSection from './SettingsSection.vue'
+import ShortcutInput from './ShortcutInput.vue'
 
 const props = defineProps<{
   plugins: InstalledPlugin[]
@@ -19,7 +20,6 @@ const emit = defineEmits<{
 }>()
 const connections = ref<SafeConnection[]>([])
 const connectionError = ref('')
-const hotkeyErrors = ref<Record<string, string>>({})
 let unsubscribe: (() => void) | undefined
 function refreshConnections() {
   try { connections.value = props.broker.safeList(); connectionError.value = '' }
@@ -32,6 +32,12 @@ const hiddenSummary = ref<HTMLElement>()
 const visiblePlugins = computed(() => props.plugins.filter(plugin => !props.preferences[plugin.id]?.hidden))
 const missing = computed(() => Object.keys(props.preferences).filter(id => !props.preferences[id]?.hidden && !props.plugins.some(plugin => plugin.id === id)))
 const hiddenIds = computed(() => [...new Set([...props.plugins.map(plugin => plugin.id), ...Object.keys(props.preferences)])].filter(id => props.preferences[id]?.hidden))
+const hotkeys = computed(() => getPluginHotkeys(props.plugins, props.preferences))
+const hotbar = computed(() => getHotbarPlugins(props.plugins, props.preferences))
+function defaultShortcut(id: string) {
+  const index = hotbar.value.findIndex(plugin => plugin.id === id)
+  return index < 0 ? '' : '1234567890'[index] ?? ''
+}
 const hasIssues = computed(() => [...visiblePlugins.value.map(plugin => plugin.id), ...missing.value].some(id => props.issues[id]))
 function pluginName(id: string) { return props.plugins.find(plugin => plugin.id === id)?.name ?? id }
 async function hide(id: string) {
@@ -71,18 +77,6 @@ function unavailableIds(plugin: InstalledPlugin) {
   const available = compatible(plugin).map(connection => connection.id)
   return selectedIds(plugin).filter(id => !available.includes(id))
 }
-function updateHotkey(plugin: InstalledPlugin, event: Event) {
-  const input = event.target as HTMLInputElement
-  const text = input.value.trim()
-  const parsed = text ? parseHotkey(text) : null
-  if (text && !parsed) {
-    hotkeyErrors.value[plugin.id] = 'Use a modified shortcut such as Mod+K, Ctrl+Shift+F, or Alt+Space.'
-    return
-  }
-  delete hotkeyErrors.value[plugin.id]
-  input.value = parsed?.value ?? ''
-  emit('update', plugin.id, { hotkey: parsed?.value ?? '' })
-}
 </script>
 
 <template>
@@ -103,12 +97,7 @@ function updateHotkey(plugin: InstalledPlugin, event: Event) {
             <button class="toggle" type="button" role="switch" :aria-label="plugin.views.panel?.presentation === 'dialog' ? `Always display ${plugin.name} search box` : `Show ${plugin.name} widget`" :aria-checked="preferences(plugin).widget" @click="emit('update', plugin.id, { widget: !preferences(plugin).widget })"><span /></button>
           </div>
           <template v-if="plugin.views.panel">
-            <div class="shortcut-setting">
-              <label :for="`shortcut-${plugin.id}`" class="field-label">Keyboard shortcut</label>
-              <input :id="`shortcut-${plugin.id}`" class="text-field" :aria-label="`${plugin.name} keyboard shortcut`" :aria-describedby="`shortcut-help-${plugin.id}`" :aria-invalid="!!hotkeyErrors[plugin.id]" :value="preferences(plugin).hotkey ?? ''" placeholder="Mod+K" maxlength="80" autocomplete="off" spellcheck="false" data-hotkey-input @change="updateHotkey(plugin, $event)" />
-              <p :id="`shortcut-help-${plugin.id}`" class="manager-note">Mod accepts Ctrl or Command. Leave empty to turn off. Works when the Frogpond page has keyboard focus; browser shortcuts may take priority.</p>
-              <p v-if="hotkeyErrors[plugin.id]" class="manager-error" role="status">{{ hotkeyErrors[plugin.id] }}</p>
-            </div>
+            <ShortcutInput :id="`shortcut-${plugin.id}`" :plugin-name="plugin.name" :shortcut="hotkeys[plugin.id] ?? ''" :default-shortcut="defaultShortcut(plugin.id)" :automatic="preferences(plugin).hotkey === undefined" :error="issues[plugin.id]" @update="emit('update', plugin.id, { hotkey: $event })" @reset="emit('update', plugin.id, { hotkey: undefined })" />
             <label v-if="plugin.views.panel.positions.length > 1 && plugin.views.panel.presentation !== 'dialog'" class="setting-row">
               <span>Panel placement</span>
               <select class="manager-select" :aria-label="`${plugin.name} panel placement`" :value="preferences(plugin).panelSide" @change="emit('update', plugin.id, { panelSide: ($event.target as HTMLSelectElement).value as 'left' | 'right' })"><option v-for="side in plugin.views.panel.positions" :key="side" :value="side">{{ side }}</option></select>
@@ -183,7 +172,6 @@ h4 { margin: 0 0 3px; font-size: 14px; font-weight: 500; overflow-wrap: anywhere
 .connection-choice input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
 .connection-choice small { display: block; color: var(--muted); font-size: 11px; }
 .configure-plugin { margin-top: 8px; }
-.shortcut-setting { margin: 12px 0; }
 .hide-plugin { display: block; margin-top: 10px; }
 .hidden-plugins { border-top: 1px solid var(--line); margin-top: 13px; padding-top: 13px; }
 .hidden-plugins summary { cursor: pointer; color: var(--muted); font-size: 13px; }

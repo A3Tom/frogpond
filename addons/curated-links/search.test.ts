@@ -55,6 +55,55 @@ describe('Links search provider', () => {
     expect(readPageDetails).toHaveBeenCalledTimes(1)
   })
 
+  it('publishes saved links before waiting for browser page titles, then enriches the final results', async () => {
+    const { context } = setup({ version: 1, lists: [], links: [
+      { id: 'one', name: '', url: 'https://example.com/', listId: null },
+      { id: 'two', name: 'Frogpond', url: 'https://example.com/', listId: null },
+    ] })
+    let finish!: (details: { title: string; faviconUrl: null }) => void
+    vi.mocked(readPageDetails).mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const onUpdate = vi.fn()
+    const pending = searchLinks(context, { signal: new AbortController().signal, onUpdate })
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    expect(onUpdate).toHaveBeenCalledWith({ items: [
+      { id: 'one', title: 'https://example.com/', description: 'Quick links · https://example.com/', keywords: ['https://example.com/', 'Quick links'], url: 'https://example.com/' },
+      { id: 'two', title: 'Frogpond', description: 'Quick links · https://example.com/', keywords: ['https://example.com/', 'Quick links'], url: 'https://example.com/' },
+    ] })
+    expect(readPageDetails).toHaveBeenCalledTimes(1)
+    finish({ title: 'A visited page', faviconUrl: null })
+    const result = await pending
+    expect(result.items.map(item => item.title)).toEqual(['A visited page', 'Frogpond'])
+    expect(result.items[0]?.keywords).toContain('A visited page')
+    expect(onUpdate.mock.calls[0]![0].items[0].title).toBe('https://example.com/')
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects cancelled enrichment without delivering late updates', async () => {
+    const { context } = setup({ version: 1, lists: [], links: [
+      { id: 'one', name: 'Frogpond', url: 'https://example.com/', listId: null },
+    ] })
+    let finish!: (details: { title: string; faviconUrl: null }) => void
+    vi.mocked(readPageDetails).mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const controller = new AbortController()
+    const onUpdate = vi.fn()
+    const pending = searchLinks(context, { signal: controller.signal, onUpdate })
+    controller.abort()
+    finish({ title: 'Late page title', faviconUrl: null })
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops before browser work when the initial update cancels the search', async () => {
+    const { context } = setup({ version: 1, lists: [], links: [
+      { id: 'one', name: 'Frogpond', url: 'https://example.com/', listId: null },
+    ] })
+    const controller = new AbortController()
+    const onUpdate = vi.fn(() => controller.abort())
+    await expect(searchLinks(context, { signal: controller.signal, onUpdate })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    expect(readPageDetails).not.toHaveBeenCalled()
+  })
+
   it('keeps saved links usable if browser details fail', async () => {
     const { context } = setup({ version: 1, lists: [], links: [{ id: 'one', name: 'Frogpond', url: 'https://example.com/', listId: null }] })
     vi.mocked(readPageDetails).mockRejectedValue(new Error('private browser detail failure'))

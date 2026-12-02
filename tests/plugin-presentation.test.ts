@@ -31,6 +31,7 @@ describe('plugin launchers and drawers', () => {
     expect(parseCatalog({ version: 1, packages: [plugin] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'links' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'pipelines' }] }).packages).toHaveLength(1)
+    expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'search' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: undefined, views: { panel: { sizes: ['regular'], positions: ['left'] } } }] }).packages).toHaveLength(1)
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'arbitrary-markup' }] })).toThrow('launcher icon')
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { ...plugin.views.panel, presentation: 'arbitrary' } } }] })).toThrow('panel presentation')
@@ -94,6 +95,7 @@ describe('plugin launchers and drawers', () => {
     ['Repositories', 'repository'],
     ['Links', 'links'],
     ['Pipelines', 'pipelines'],
+    ['Fuzzy Find', 'search'],
   ] as const)('toggles the accessible %s icon drawer and restores focus after Escape', async (name, icon) => {
     modules.loadCatalog.mockResolvedValue({ version: 1, packages: [{ ...plugin, name, icon }] })
     app = mount(App, { attachTo: document.body })
@@ -101,7 +103,8 @@ describe('plugin launchers and drawers', () => {
     await app.get('.customize-button').trigger('click')
     await app.get(`[aria-label="Enable ${name}"]`).trigger('click')
     const trigger = app.get(`.plugin-launcher [aria-label="${name}"]`)
-    expect(trigger.attributes('title')).toBe(name)
+    expect(trigger.attributes('title')).toBe(`${name} (1)`)
+    expect(trigger.find('span').exists()).toBe(false)
     expect(trigger.text()).toBe('')
     expect(trigger.find('svg').exists()).toBe(true)
     expect(trigger.attributes('aria-expanded')).toBe('false')

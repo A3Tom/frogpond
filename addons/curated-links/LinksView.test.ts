@@ -70,7 +70,8 @@ async function createList(view: VueWrapper, name: string, parentId = '') {
 
 function savedLinks(): LinkCollection {
   return {
-    version: 3,
+    version: 4,
+    openInNewTab: true,
     entryOrder: ['quick', 'guide', 'work', 'docs', 'vue'],
     favouriteIds: [],
     lists: [
@@ -136,6 +137,29 @@ async function reorder(view: VueWrapper, sourceId: string, targetId: string, pos
 }
 
 describe('curated links drawer', () => {
+  it('opens links in the chosen tab and retains the preference when managing links', async () => {
+    const state = setup(savedLinks())
+    const view = state.open()
+    await flushPromises()
+    expect(view.findAll('a.cl-link').map(link => link.attributes('target'))).toEqual(['_blank', '_blank'])
+
+    state.update({ ...state.saved(), openInNewTab: false })
+    await flushPromises()
+    expect(view.findAll('a.cl-link').map(link => link.attributes('target'))).toEqual(['_self', '_self'])
+    await view.get('[aria-label="Favourite Start"]').trigger('click')
+    expect(state.saved().openInNewTab).toBe(false)
+    await view.get('[data-link-id="quick"] a').trigger('keydown', { key: 'F2' })
+    await field(view, 'Display name').setValue('Renamed')
+    await view.get('form.cl-edit-row').trigger('submit')
+    expect(state.saved().openInNewTab).toBe(false)
+    expect(view.get('[data-link-id="quick"] a').attributes('target')).toBe('_self')
+    expect(state.write).toHaveBeenCalledTimes(2)
+
+    state.update({ ...state.saved(), openInNewTab: true })
+    await flushPromises()
+    expect(view.findAll('a.cl-link').map(link => link.attributes('target'))).toEqual(['_blank', '_blank'])
+  })
+
   it('refreshes page details through the header action, disables it while reading, and clears it on close', async () => {
     browser.pageDetailsAccess.mockResolvedValue('available')
     browser.readPageDetails.mockResolvedValue({ title: 'Original title', faviconUrl: null })
@@ -249,6 +273,9 @@ describe('curated links drawer', () => {
   it('preserves a widget reorder during an inline edit and removes a deleted link from favourites', async () => {
     const state = setup({ ...savedLinks(), favouriteIds: ['quick', 'guide'] })
     const view = state.open()
+    expect(view.find('.cl-edit-button').exists()).toBe(false)
+    await button(view, 'Manage').trigger('click')
+    expect(view.find('[aria-label="Edit list Docs"]').exists()).toBe(true)
     await view.get('[aria-label="Edit Guide"]').trigger('click')
     await field(view, 'Display name').setValue('My guide')
     state.update({ ...state.saved(), favouriteIds: ['guide', 'quick'] })
@@ -258,6 +285,8 @@ describe('curated links drawer', () => {
     await view.get('[aria-label="Edit My guide"]').trigger('click')
     await button(view, 'Delete link').trigger('click')
     expect(state.saved().favouriteIds).toEqual(['quick'])
+    await button(view, 'Done').trigger('click')
+    expect(view.find('.cl-edit-button').exists()).toBe(false)
   })
 
   it('adds an unnamed quick link with its URL and placeholder, then edits its display name', async () => {
@@ -576,6 +605,7 @@ describe('curated links drawer', () => {
   it('keeps a draft when another tab collapses its branch and preserves a concurrent move on save', async () => {
     const state = setup(savedLinks())
     const view = state.open()
+    await button(view, 'Manage').trigger('click')
     await view.get('button[aria-label="Edit Guide"]').trigger('click')
     await field(view, 'Display name').setValue('My guide')
     const changed = state.saved()

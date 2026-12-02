@@ -4,7 +4,7 @@ import type { LinkItem } from './model'
 import type { PageDetails } from './browser'
 import EntryIcon from './EntryIcon.vue'
 
-const props = defineProps<{ link: LinkItem; details?: PageDetails; managing: boolean; listName?: string; canDrag?: boolean; favourite?: boolean }>()
+const props = withDefaults(defineProps<{ link: LinkItem; details?: PageDetails; managing: boolean; listName?: string; canDrag?: boolean; favourite?: boolean; openInNewTab?: boolean }>(), { openInNewTab: true })
 defineEmits<{ edit: []; favourite: []; reorder: [event: KeyboardEvent] }>()
 const failed = ref(false)
 watch(() => props.details?.faviconUrl, () => { failed.value = false })
@@ -13,7 +13,7 @@ const label = computed(() => props.link.name || props.details?.title || props.li
 
 <template>
   <div class="cl-entry" :data-link-id="link.id">
-    <a class="fp-link cl-link" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label}\n${link.url}\nAlt+Up/Down to reorder`" :aria-label="listName ? `${label}, in ${listName}` : undefined" :draggable="canDrag ?? false" aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown" @keydown="$emit('reorder', $event)" @keydown.f2.stop.prevent="$emit('edit')">
+    <a class="fp-link cl-link" :href="link.url" :target="openInNewTab ? '_blank' : '_self'" rel="noopener noreferrer" :title="`${label}\n${link.url}\nAlt+Up/Down to reorder`" :aria-label="listName ? `${label}, in ${listName}` : undefined" :draggable="canDrag ?? false" aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown" @keydown="$emit('reorder', $event)" @keydown.f2.stop.prevent="$emit('edit')">
       <img v-if="details?.faviconUrl && !failed" class="cl-favicon" :src="details.faviconUrl" alt="" width="16" height="16" draggable="false" @error="failed = true" />
       <EntryIcon v-else class="cl-favicon cl-placeholder" />
       <span class="cl-name">{{ label }}</span>
@@ -21,7 +21,7 @@ const label = computed(() => props.link.name || props.details?.title || props.li
     <button class="cl-favourite-button" :class="{ 'cl-favourite-visible': managing || favourite }" type="button" :aria-label="`Favourite ${label}`" :aria-pressed="favourite ?? false" :title="favourite ? 'Remove from favourites' : 'Add to favourites'" @click="$emit('favourite')">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.3-.9Z" /></svg>
     </button>
-    <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit ${label}`" title="Edit link (F2)" @click="$emit('edit')">Edit</button>
+    <button v-if="managing" class="cl-text-button cl-edit-button" type="button" :aria-label="`Edit ${label}`" title="Edit link (F2)" @click="$emit('edit')">Edit</button>
   </div>
 </template>
 

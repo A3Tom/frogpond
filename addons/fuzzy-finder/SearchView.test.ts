@@ -1,6 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Json, PluginContext, SearchProviderResult, ViewContext } from '../../src/plugins/sdk'
+import type { Json, PluginContext, PluginSearch, SearchProviderResult, ViewContext } from '../../src/plugins/sdk'
 import SearchView from './SearchView.vue'
 import SearchSettings from './SearchSettings.vue'
 
@@ -15,7 +15,7 @@ function setup(initial: Json = { version: 1, disabledProviderIds: [] }) {
     { providerId: 'links', items: [{ id: 'link', title: 'Frogpond docs', url: 'https://example.com/frogpond' }] },
     { providerId: 'repos', items: [{ id: 'repo', title: 'Frogpond', description: '/home/projects/frogpond' }] },
   ]
-  const query = vi.fn(async (ids: string[]) => results.filter(result => ids.includes(result.providerId)))
+  const query = vi.fn<PluginSearch['query']>(async ids => results.filter(result => ids.includes(result.providerId)))
   const open = vi.fn()
   const context: PluginContext = {
     id: 'fuzzy.finder', signal: new AbortController().signal,
@@ -32,7 +32,7 @@ function setup(initial: Json = { version: 1, disabledProviderIds: [] }) {
     },
   }
   const focusHandler = vi.fn()
-  const view: ViewContext = { kind: 'widget', signal: new AbortController().signal, reportError: vi.fn(), setFocusHandler: focusHandler }
+  const view: ViewContext = { kind: 'panel', signal: new AbortController().signal, reportError: vi.fn(), setFocusHandler: focusHandler }
   return { context, view, query, open, focusHandler, results, searchListeners, storageListeners, saved: () => saved }
 }
 
@@ -67,8 +67,57 @@ describe('search provider choices', () => {
 })
 
 describe('search view lifecycle and keyboard', () => {
+  it('shows fast and cached provider updates while a slow source is still refreshing', async () => {
+    const fixture = setup()
+    let complete!: (value: SearchProviderResult[]) => void
+    let update!: NonNullable<Parameters<PluginSearch['query']>[1]>['onUpdate']
+    fixture.query.mockImplementationOnce((_ids, options) => {
+      update = options?.onUpdate
+      return new Promise(resolve => { complete = resolve })
+    })
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frogpond')
+    update?.(fixture.results[0]!)
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).toContain('Frogpond docs')
+    expect(finder.text()).toContain('Searching…')
+    update?.(fixture.results[1]!)
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+    await finder.get('input').trigger('keydown', { key: 'Enter' })
+    expect(fixture.open).toHaveBeenCalledWith('repos')
+    await finder.get('input').setValue('docs')
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(fixture.query).toHaveBeenCalledOnce()
+    complete(fixture.results)
+    await flushPromises()
+    expect(finder.text()).not.toContain('Searching…')
+  })
+  it('ignores progressive updates from a cancelled search after its sources change', async () => {
+    const fixture = setup()
+    let complete!: (value: SearchProviderResult[]) => void
+    let update!: NonNullable<Parameters<PluginSearch['query']>[1]>['onUpdate']
+    fixture.query.mockImplementationOnce((_ids, options) => {
+      update = options?.onUpdate
+      return new Promise(resolve => { complete = resolve })
+    })
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(finder)
+    await finder.get('input').setValue('frogpond')
+    update?.(fixture.results[0]!)
+    await finder.vm.$nextTick()
+    expect(finder.text()).toContain('Frogpond docs')
+    fixture.context.storage.write({ version: 1, disabledProviderIds: ['links'] })
+    await flushPromises()
+    update?.(fixture.results[0]!)
+    complete(fixture.results)
+    await flushPromises()
+    expect(finder.findAll('[role="option"]')).toHaveLength(1)
+    expect(finder.text()).not.toContain('Frogpond docs')
+  })
   it('fetches on demand and uses the host focus callback and Enter for local repositories', async () => {
     const fixture = setup()
+    fixture.view.kind = 'widget'
     const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view }, attachTo: document.body }); wrappers.push(finder)
     expect(fixture.query).not.toHaveBeenCalled()
     const reveal = vi.fn()
@@ -86,6 +135,7 @@ describe('search view lifecycle and keyboard', () => {
     expect(fixture.query).toHaveBeenCalledTimes(1)
     await finder.get('input').trigger('keydown', { key: 'Escape' })
     expect(finder.find('[role="listbox"]').exists()).toBe(false)
+    expect(document.activeElement).not.toBe(finder.get('input').element)
   })
   it('ignores an obsolete provider response and disposes subscriptions', async () => {
     const fixture = setup()
@@ -121,14 +171,15 @@ describe('search view lifecycle and keyboard', () => {
   })
   it('keeps panel and widget combobox IDs distinct and controls a real empty listbox', async () => {
     const fixture = setup()
-    const widget = mount(SearchView, { props: { context: fixture.context, view: fixture.view } }); wrappers.push(widget)
+    const widget = mount(SearchView, { props: { context: fixture.context, view: { ...fixture.view, kind: 'widget' } } }); wrappers.push(widget)
     const panel = mount(SearchView, { props: { context: fixture.context, view: { ...fixture.view, kind: 'panel' } } }); wrappers.push(panel)
     expect(widget.get('input').attributes('id')).not.toBe(panel.get('input').attributes('id'))
+    await widget.trigger('focusin')
     await widget.get('input').setValue('unmatched')
     await flushPromises()
     expect(widget.get('input').attributes('aria-controls')).toBe(widget.get('[role="listbox"]').attributes('id'))
   })
-  it('keeps other provider results after one fails and offers explicit refresh', async () => {
+  it('keeps other provider results after one fails and rereads when starting a new search', async () => {
     const fixture = setup()
     fixture.query.mockResolvedValueOnce([
       { providerId: 'links', items: [], error: 'Links are unavailable.' }, fixture.results[1]!,
@@ -138,9 +189,40 @@ describe('search view lifecycle and keyboard', () => {
     await flushPromises()
     expect(finder.findAll('[role="option"]')).toHaveLength(1)
     expect(finder.text()).toContain('Links are unavailable.')
-    await finder.get('[aria-label="Refresh search data"]').trigger('click')
+    expect(finder.find('[aria-label="Refresh search data"]').exists()).toBe(false)
+    await finder.get('input').setValue('')
+    await finder.get('input').setValue('frogpond')
     await flushPromises()
-    expect(fixture.query).toHaveBeenLastCalledWith(['links', 'repos'], expect.objectContaining({ refresh: true }))
+    expect(fixture.query).toHaveBeenCalledTimes(2)
+    expect(finder.findAll('[role="option"]')).toHaveLength(2)
+  })
+  it('keeps the idle search bar separate and hides widget results when focus leaves', async () => {
+    const fixture = setup()
+    fixture.view.kind = 'widget'
+    const finder = mount(SearchView, { props: { context: fixture.context, view: fixture.view }, attachTo: document.body }); wrappers.push(finder)
+    expect(finder.get('label').text()).toBe('Search plugins')
+    expect(finder.find('.fuzzy-results-surface').exists()).toBe(false)
+    expect(finder.find('button').exists()).toBe(false)
+    finder.get<HTMLInputElement>('input').element.focus()
+    await finder.get('input').setValue('frogpond')
+    await flushPromises()
+    expect(finder.find('.fuzzy-results-surface').exists()).toBe(true)
+    expect(finder.get('.fuzzy-search-bar').find('.fuzzy-results-surface').exists()).toBe(false)
+    expect(finder.text()).not.toContain('Enter to open')
+    const surface = finder.get<HTMLElement>('.fuzzy-results-surface').element
+    vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({ top: window.innerHeight - 100 } as DOMRect)
+    window.dispatchEvent(new Event('resize'))
+    await finder.vm.$nextTick()
+    expect(surface.style.maxHeight).toBe('84px')
+    finder.get<HTMLInputElement>('input').element.blur()
+    await finder.vm.$nextTick()
+    expect(finder.find('.fuzzy-results-surface').exists()).toBe(false)
+    for (const listener of fixture.searchListeners) listener()
+    await flushPromises()
+    expect(fixture.query).toHaveBeenCalledTimes(1)
+    finder.get<HTMLInputElement>('input').element.focus()
+    await flushPromises()
+    expect(fixture.query).toHaveBeenCalledTimes(2)
     expect(finder.findAll('[role="option"]')).toHaveLength(2)
   })
 })

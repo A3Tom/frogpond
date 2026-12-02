@@ -399,10 +399,10 @@ onBeforeUnmount(() => {
             <div v-else-if="row.kind === 'list'" class="cl-list-heading" :class="{ 'cl-drop-active': hovered === row.list.id, 'cl-drag-source': dragged?.kind === 'list' && dragged.id === row.list.id }" @dragenter="overEntry($event, { kind: 'list', id: row.list.id })" @dragover="overEntry($event, { kind: 'list', id: row.list.id })" @dragleave="dragLeave" @drop="dropEntry($event, { kind: 'list', id: row.list.id })">
               <button class="cl-list-toggle" type="button" :data-list-id="row.list.id" :aria-label="`Toggle list ${listPaths.get(row.list.id)}`" :title="`${listPaths.get(row.list.id)} (Alt+Up/Down to reorder)`" :aria-expanded="!row.list.collapsed" :draggable="canDrag" aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown" @dragstart="startDrag($event, { kind: 'list', id: row.list.id })" @click="toggleList(row.list.id)" @keydown="reorderKey($event, { kind: 'list', id: row.list.id })" @keydown.f2.stop.prevent="editList(row.list)"><span class="cl-disclosure" aria-hidden="true"></span><span class="cl-list-name">{{ row.list.name }}</span></button>
               <button class="cl-add-link" type="button" :aria-label="`Add to ${listPaths.get(row.list.id)}`" :title="`Add link or list to ${row.list.name}`" @click="addInline(row.list.id, $event)">+</button>
-              <button class="cl-text-button cl-edit-button" :class="{ 'cl-edit-visible': managing }" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
+              <button v-if="managing" class="cl-text-button cl-edit-button" type="button" :aria-label="`Edit list ${row.list.name}`" title="Edit list (F2)" @click="editList(row.list)">Edit</button>
             </div>
             <InlineCreateRow v-else-if="row.kind === 'editor'" v-model="inlineText" :kind="inlineKind" :label="inlineLabel" :error="inlineError" @choose="chooseInline" @save="saveInline" @cancel="closeInline()" />
-            <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @dragenter="overEntry($event, { kind: 'link', id: row.link.id })" @dragover="overEntry($event, { kind: 'link', id: row.link.id })" @dragleave="dragLeave" @drop="dropEntry($event, { kind: 'link', id: row.link.id })" @reorder="reorderKey($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
+            <LinkEntry v-else :link="row.link" :details="details.get(row.link.url)" :managing="managing" :can-drag="canDrag" :favourite="favouriteIds.has(row.link.id)" :open-in-new-tab="collection.openInNewTab" :class="{ 'cl-drag-source': dragged?.kind === 'link' && dragged.id === row.link.id }" :list-name="row.link.listId ? listPaths.get(row.link.listId) : undefined" @dragstart="startDrag($event, { kind: 'link', id: row.link.id })" @dragenter="overEntry($event, { kind: 'link', id: row.link.id })" @dragover="overEntry($event, { kind: 'link', id: row.link.id })" @dragleave="dragLeave" @drop="dropEntry($event, { kind: 'link', id: row.link.id })" @reorder="reorderKey($event, { kind: 'link', id: row.link.id })" @edit="editLink(row.link)" @favourite="toggleFavourite(row.link.id)" />
           </li>
         </ul>
       </section>
@@ -467,13 +467,4 @@ onBeforeUnmount(() => {
 [data-plugin="curated.links"] .cl-text-button:hover:not(:disabled) { color: white; }
 [data-plugin="curated.links"] .cl-text-button:disabled { opacity: .6; cursor: default; }
 [data-plugin="curated.links"] .cl-drag-source { opacity: .45; }
-[data-plugin="curated.links"] .cl-edit-button { opacity: 0; pointer-events: none; }
-[data-plugin="curated.links"] .cl-edit-visible,
-[data-plugin="curated.links"] .cl-entry:hover > .cl-edit-button,
-[data-plugin="curated.links"] .cl-entry:focus-within > .cl-edit-button,
-[data-plugin="curated.links"] .cl-list-heading:hover > .cl-edit-button,
-[data-plugin="curated.links"] .cl-list-heading:focus-within > .cl-edit-button { opacity: 1; pointer-events: auto; }
-@media (hover: none) {
-  [data-plugin="curated.links"] .cl-edit-button { opacity: 1; pointer-events: auto; }
-}
 </style>

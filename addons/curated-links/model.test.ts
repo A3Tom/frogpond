@@ -3,7 +3,8 @@ import { emptyCollection, listChoices, moveEntry, normalizeUrl, orderedEntries, 
 
 function collection(): LinkCollection {
   return {
-    version: 3,
+    version: 4,
+    openInNewTab: true,
     favouriteIds: [],
     entryOrder: ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'personal'],
     lists: [
@@ -29,7 +30,7 @@ describe('curated links collection', () => {
     parsed.lists[0]!.collapsed = true
     expect(saved.links[0]!.name).toBe('')
     expect(saved.lists[0]!.collapsed).toBe(false)
-    expect(emptyCollection()).toEqual({ version: 3, links: [], lists: [], favouriteIds: [], entryOrder: [] })
+    expect(emptyCollection()).toEqual({ version: 4, links: [], lists: [], favouriteIds: [], entryOrder: [], openInNewTab: true })
   })
 
   it.each([
@@ -181,7 +182,7 @@ describe('moving links and lists', () => {
   })
 
   it('rejects unsupported records before moving or accepting a same-parent drop', () => {
-    const saved = { ...collection(), version: 4 } as unknown as LinkCollection
+    const saved = { ...collection(), version: 5 } as unknown as LinkCollection
     const before = structuredClone(saved)
     expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs')).toThrow('Your data has been retained.')
     expect(() => moveEntry(saved, { kind: 'link', id: 'quick' }, null)).toThrow('Your data has been retained.')
@@ -212,7 +213,7 @@ describe('mixed entry order', () => {
     ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'missing'],
     ['quick', 'guide', 'reference', 'work', 'docs', 'vue', null],
     ['quick', 'guide', 'reference', 'work', 'docs', 'vue', 'personal', 'extra'],
-  ])('retains malformed version 3 ordering %s', entryOrder => {
+  ])('retains malformed saved ordering %s', entryOrder => {
     const saved = { ...collection(), entryOrder }
     const before = structuredClone(saved)
     expect(() => readCollection(saved)).toThrow('Your data has been retained.')
@@ -402,10 +403,46 @@ describe('favourite links', () => {
   })
 
   it('rejects unsupported records even when the requested change would be a no-op', () => {
-    const saved = { ...collection(), version: 4, favouriteIds: ['quick'] } as unknown as LinkCollection
+    const saved = { ...collection(), version: 5, favouriteIds: ['quick'] } as unknown as LinkCollection
     expect(() => setFavourite(saved, 'quick', true)).toThrow('Your data has been retained.')
     expect(() => reorderFavourite(saved, 'quick', null)).toThrow('Your data has been retained.')
-    expect(saved.version).toBe(4)
+    expect(saved.version).toBe(5)
+  })
+})
+
+describe('link opening preference', () => {
+  it.each([1, 2, 3])('migrates version %s with the existing new-tab behaviour without mutating storage', version => {
+    const { openInNewTab: _openInNewTab, ...current } = collection()
+    const legacy = { ...current, version, favouriteIds: ['guide', 'quick'] }
+    const before = structuredClone(legacy)
+    const migrated = readCollection(legacy)
+    expect(migrated).toEqual({ ...collection(), favouriteIds: version === 1 ? [] : ['guide', 'quick'] })
+    expect(legacy).toEqual(before)
+  })
+
+  it('keeps version 3 mixed order and favourites when introducing the preference', () => {
+    const { openInNewTab: _openInNewTab, ...current } = collection()
+    const legacy = { ...current, version: 3, favouriteIds: ['reference', 'quick'], entryOrder: [...current.entryOrder].reverse() }
+    expect(readCollection(legacy)).toEqual({ ...legacy, version: 4, openInNewTab: true })
+  })
+
+  it.each([undefined, null, 0, 1, 'true', 'false', {}, []])('retains a version 4 record with invalid preference %s', openInNewTab => {
+    const saved = { ...collection(), openInNewTab }
+    const before = structuredClone(saved)
+    expect(() => readCollection(saved)).toThrow('Your data has been retained.')
+    expect(saved).toEqual(before)
+  })
+
+  it('retains the current-tab preference through edits, favourites, moves, and deletion', () => {
+    const saved = { ...collection(), openInNewTab: false, favouriteIds: ['quick', 'guide'] }
+    expect(readCollection(saved).openInNewTab).toBe(false)
+    expect(saveLink(saved, { ...saved.links[0]!, name: 'Updated' }).openInNewTab).toBe(false)
+    expect(saveList(saved, { ...saved.lists[0]!, name: 'Updated' }).openInNewTab).toBe(false)
+    expect(setFavourite(saved, 'reference', true).openInNewTab).toBe(false)
+    expect(reorderFavourite(saved, 'guide', 'quick').openInNewTab).toBe(false)
+    expect(moveEntry(saved, { kind: 'link', id: 'quick' }, 'docs').openInNewTab).toBe(false)
+    expect(removeLink(saved, 'quick').openInNewTab).toBe(false)
+    expect(removeList(saved, 'docs').openInNewTab).toBe(false)
   })
 })
 

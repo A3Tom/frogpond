@@ -3,6 +3,7 @@ import { importPackage, loadCatalog, loadSource, packageUrl } from './catalog'
 import { ConnectionBroker } from './connections'
 import { selectedConnections } from './connectionSelection'
 import { hotkeysConflict, parseHotkey } from './hotkeys'
+import { validHotbarPreferences } from './hotbar'
 import { PREFIX, readRecord, storageAvailable, subscribeRecords, writeRecord } from './records'
 import { parseSearchResponse, untilAborted } from './search'
 import type { Dispose, InstalledPackage, InstalledPlugin, InstalledSource, Json, PanelAction, PluginContext, PluginInstance, PluginModule, PluginPreferences, PluginSearch, SearchProviderResult, ViewKind } from './sdk'
@@ -32,7 +33,7 @@ export function createPluginRuntime() {
     const saved = readRecord<PluginPreferences>(`preferences.${id}`)
     const plugin = plugins.value.find(pkg => pkg.id === id)
     if (!saved) return defaults(plugin)
-    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || (saved.connectionMode !== undefined && saved.connectionMode !== 'all' && saved.connectionMode !== 'selected') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string') || (saved.hotkey !== undefined && (typeof saved.hotkey !== 'string' || saved.hotkey !== '' && !parseHotkey(saved.hotkey)))) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
+    if (saved.version !== 1 || typeof saved.enabled !== 'boolean' || (saved.hidden !== undefined && typeof saved.hidden !== 'boolean') || (saved.connectionMode !== undefined && saved.connectionMode !== 'all' && saved.connectionMode !== 'selected') || typeof saved.widget !== 'boolean' || !Array.isArray(saved.connectionIds) || saved.connectionIds.some(value => typeof value !== 'string') || !validHotbarPreferences(saved) || (saved.hotkey !== undefined && (typeof saved.hotkey !== 'string' || saved.hotkey !== '' && !parseHotkey(saved.hotkey)))) throw new Error('Saved plugin preferences are incompatible; the record has been retained.')
     const pref = { ...defaults(plugin), ...saved }
     if (pref.hotkey) pref.hotkey = parseHotkey(pref.hotkey)!.value
     if (pref.hidden) pref.enabled = false
@@ -68,10 +69,12 @@ export function createPluginRuntime() {
       const saved = readPreferences(id)
       const next = { ...saved, ...patch, version: 1,
         ...('connectionIds' in patch && !('connectionMode' in patch) ? { connectionMode: 'selected' as const } : {}) }
+      if (!validHotbarPreferences(next)) throw new Error('Choose a valid hotbar visibility and position.')
       if (next.hidden) next.enabled = false
+      if (next.hotkey !== undefined && typeof next.hotkey !== 'string') throw new Error('Use a supported keyboard shortcut, such as 1 or Mod+K.')
       if (next.hotkey) {
         const parsed = typeof next.hotkey === 'string' ? parseHotkey(next.hotkey) : null
-        if (!parsed) throw new Error('Use a supported keyboard shortcut, such as Mod+K.')
+        if (!parsed) throw new Error('Use a supported keyboard shortcut, such as 1 or Mod+K.')
         next.hotkey = parsed.value
         if (next.enabled && plugins.value.some(plugin => plugin.id !== id && preferences[plugin.id]?.enabled
           && !preferences[plugin.id]?.hidden && preferences[plugin.id]?.hotkey && hotkeysConflict(next.hotkey!, preferences[plugin.id]!.hotkey!))) {
@@ -79,7 +82,7 @@ export function createPluginRuntime() {
         }
       }
       writeRecord(`preferences.${id}`, next)
-      if ('enabled' in patch || 'hotkey' in patch) delete issues[id]
+      if ('enabled' in patch || 'hotkey' in patch || 'showInHotbar' in patch || 'hotbarPosition' in patch) delete issues[id]
     } catch (cause) { issues[id] = message(cause) }
   }
   async function initialize() {
@@ -121,22 +124,41 @@ export function createPluginRuntime() {
       const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
       signal.throwIfAborted()
       if (!Array.isArray(providerIds) || providerIds.some(id => typeof id !== 'string')) throw new Error('Choose valid search providers.')
+      const publish = (result: SearchProviderResult) => {
+        if (!signal.aborted && options.onUpdate) {
+          // Consumer edits or exceptions must not change the final response or another provider.
+          try { options.onUpdate(structuredClone(result)) } catch { /* Keep delivering other providers. */ }
+        }
+        return result
+      }
       return Promise.all([...new Set(providerIds)].map(async (providerId): Promise<SearchProviderResult> => {
         const plugin = searchablePlugin(providerId)
-        if (!plugin) return { providerId, items: [], error: 'This search provider is unavailable or disabled.' }
+        if (!plugin) return publish({ providerId, items: [], error: 'This search provider is unavailable or disabled.' })
         const active = activate(plugin)
-        const combined = AbortSignal.any([signal, active.controller.signal])
+        const requestController = new AbortController()
+        const combined = AbortSignal.any([signal, active.controller.signal, requestController.signal])
+        let finished = false
+        let result: SearchProviderResult
         try {
           const instance = await untilAborted(active.pending, combined)
           combined.throwIfAborted()
-          const result = await untilAborted(Promise.resolve(instance.search!({ signal: combined, refresh: options.refresh })), combined)
+          const response = await untilAborted(Promise.resolve(instance.search!({
+            signal: combined,
+            refresh: options.refresh,
+            onUpdate(value) {
+              if (finished || combined.aborted || !searchablePlugin(providerId)) return
+              try { publish({ providerId, ...parseSearchResponse(value) }) }
+              catch (cause) { requestController.abort(cause) }
+            },
+          })), combined)
           combined.throwIfAborted()
-          return { providerId, ...parseSearchResponse(result) }
+          result = { providerId, ...parseSearchResponse(response) }
         } catch (cause) {
           signal.throwIfAborted()
-          return { providerId, items: [], error: active.controller.signal.aborted
+          result = { providerId, items: [], error: active.controller.signal.aborted
             ? issues[providerId] ?? 'This search provider is unavailable or disabled.' : message(cause) }
-        }
+        } finally { finished = true }
+        return publish(result)
       }))
     },
     subscribe(listener) {

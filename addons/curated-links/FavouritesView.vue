@@ -197,7 +197,7 @@ onBeforeUnmount(dispose)
       <p v-if="!favourites.length" class="fp-muted cl-quick-message">Favourite links in Links to keep them here.</p>
       <ul v-else class="cl-quick-tiles" :class="{ 'cl-quick-end': hovered?.id === '' }" @dragenter.self="dragOver($event)" @dragover.self="dragOver($event)" @dragleave.self="dragLeave" @drop.self="drop($event)">
         <li v-for="link in favourites" :key="link.id" class="cl-quick-tile" :class="{ 'cl-quick-source': dragged === link.id, 'cl-quick-before': hovered?.id === link.id && !hovered.after, 'cl-quick-after': hovered?.id === link.id && hovered.after }" @dragenter="dragOver($event, link.id)" @dragover="dragOver($event, link.id)" @dragleave="dragLeave" @drop="drop($event, link.id)">
-          <a class="cl-quick-link" :data-favourite-id="link.id" :href="link.url" target="_blank" rel="noopener noreferrer" :title="`${label(link)}\n${link.url}`" :draggable="canDrag" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" @dragstart="startDrag($event, link.id)" @keydown="keydown($event, link.id)">
+          <a class="cl-quick-link" :data-favourite-id="link.id" :href="link.url" :target="collection.openInNewTab ? '_blank' : '_self'" rel="noopener noreferrer" :title="`${label(link)}\n${link.url}`" :draggable="canDrag" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" @dragstart="startDrag($event, link.id)" @keydown="keydown($event, link.id)">
             <span class="cl-quick-icon" aria-hidden="true">
               <img v-if="details.get(link.url)?.faviconUrl && !failedIcons.has(link.url)" :src="details.get(link.url)?.faviconUrl ?? undefined" alt="" width="32" height="32" draggable="false" @error="failIcon(link.url)" />
               <EntryIcon v-else class="cl-quick-placeholder" />
