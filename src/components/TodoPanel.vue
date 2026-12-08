@@ -62,8 +62,8 @@ function deleteList() {
 </script>
 
 <template>
-  <PanelShell class="todo-panel" title="Your lists" eyebrow="A LITTLE SPACE FOR WHAT’S NEXT" @close="$emit('close')">
-    <div class="list-toolbar">
+  <PanelShell class="todo-panel" title="To-do" chromeless @close="$emit('close')">
+    <header class="list-toolbar">
       <div class="select-wrap">
         <label class="sr-only" for="active-list">Current to-do list</label>
         <select id="active-list" :value="state.activeListId" @change="changeList"><option v-for="list in state.lists" :key="list.id" :value="list.id">{{ list.name }}</option></select>
@@ -72,7 +72,8 @@ function deleteList() {
       <button class="icon-button" type="button" aria-label="Create a list" title="Create a list" @click="editList('new')"><AppIcon name="plus" :size="19" /></button>
       <button class="icon-button" type="button" aria-label="Rename this list" title="Rename this list" @click="editList('rename')"><AppIcon name="edit" :size="16" /></button>
       <button class="icon-button" type="button" aria-label="Delete this list" title="Delete this list" :disabled="state.lists.length <= 1" @click="confirmingDelete = !confirmingDelete; listMode = null"><AppIcon name="trash" :size="16" /></button>
-    </div>
+      <button class="icon-button panel-close" type="button" aria-label="Close to-do" title="Close to-do" @click="$emit('close')"><AppIcon name="close" :size="18" /></button>
+    </header>
 
     <form v-if="listMode" class="inline-form list-name-form" @submit.prevent="saveList" @keydown.esc.stop="listMode = null">
       <label class="sr-only" for="list-name">{{ listMode === 'new' ? 'New list name' : 'List name' }}</label>
@@ -86,7 +87,7 @@ function deleteList() {
     </div>
 
     <div class="task-scroll">
-      <div v-if="activeList.tasks.length === 0" class="empty-tasks"><div class="empty-icon"><AppIcon name="sun" :size="29" /></div><p>A fresh little start.</p><span>Add something you’d like to do.</span></div>
+      <p v-if="activeList.tasks.length === 0" class="empty-tasks">No tasks yet.</p>
       <ul v-else class="task-list">
         <li v-for="task in activeList.tasks" :key="task.id" class="task-row" :class="{ 'task-row--completed': task.completed }">
           <form v-if="editingTask === task.id" class="inline-form task-edit-form" @submit.prevent="saveTask" @keydown.esc.stop="editingTask = null">
@@ -107,6 +108,6 @@ function deleteList() {
       <input id="new-task" v-model="draft" placeholder="Add a task…" autocomplete="off" maxlength="500" />
       <button class="icon-button" type="submit" aria-label="Add task" :disabled="!draft.trim()"><AppIcon name="plus" :size="20" /></button>
     </form>
-    <footer class="todo-footer"><span aria-live="polite">{{ remaining }} {{ remaining === 1 ? 'task' : 'tasks' }} left</span><button v-if="completed > 0" class="text-button" type="button" @click="workspace.clearCompleted(activeList.id)">Clear completed · {{ completed }}</button><span v-else class="saved-note">Saved in your browser</span></footer>
+    <footer class="todo-footer"><span aria-live="polite">{{ remaining }} {{ remaining === 1 ? 'task' : 'tasks' }} left</span><button v-if="completed > 0" class="text-button" type="button" @click="workspace.clearCompleted(activeList.id)">Clear completed · {{ completed }}</button></footer>
   </PanelShell>
 </template>
