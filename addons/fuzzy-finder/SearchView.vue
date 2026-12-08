@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { Json, PluginContext, SearchProvider, SearchProviderResult, ViewContext } from '../../src/plugins/sdk'
-import { emptyPreferences, rankResults, readPreferences, type FinderPreferences } from './model'
+import { emptyPreferences, parseQuery, providerShorthand, rankResults, readPreferences, type FinderPreferences } from './model'
 
 const props = defineProps<{ context: PluginContext; view: ViewContext }>()
 const input = ref<HTMLInputElement>()
@@ -18,13 +18,32 @@ const preferences = shallowRef<FinderPreferences>(emptyPreferences())
 const providers = ref<SearchProvider[]>([])
 const snapshots = shallowRef<SearchProviderResult[]>([])
 const selectedProviders = computed(() => providers.value.filter(provider => !preferences.value.disabledProviderIds.includes(provider.id)))
-const matches = computed(() => rankResults(query.value, selectedProviders.value, snapshots.value))
-const warnings = computed(() => snapshots.value.filter(result => result.error).map(result => ({
-  id: result.providerId,
-  name: providers.value.find(provider => provider.id === result.providerId)?.name ?? result.providerId,
-  message: result.error,
-})))
+const parsedQuery = computed(() => parseQuery(query.value, providers.value))
+const searchedProviders = computed(() => {
+  const { providerId } = parsedQuery.value
+  return providerId ? selectedProviders.value.filter(provider => provider.id === providerId) : selectedProviders.value
+})
+const matches = computed(() => rankResults(parsedQuery.value.term, searchedProviders.value, snapshots.value))
+const warnings = computed(() => snapshots.value.flatMap(result => {
+  const provider = searchedProviders.value.find(provider => provider.id === result.providerId)
+  return result.error && provider ? [{ id: provider.id, name: provider.name, message: result.error }] : []
+}))
+const scopeHint = computed(() => {
+  const { incompleteScope, providerId, term } = parsedQuery.value
+  if (incompleteScope !== undefined) {
+    const prefixes = selectedProviders.value.flatMap(({ id }) => {
+      const alias = [providerShorthand(id), id].find(value => value.startsWith(incompleteScope))
+      return alias ? [`/${alias}`] : []
+    })
+    return prefixes.length ? `Available search prefixes include ${prefixes.join(', ')}.` : 'No matching search prefixes.'
+  }
+  if (!providerId) return ''
+  const provider = searchedProviders.value[0]
+  if (!provider) return `No search source available for /${providerShorthand(providerId)}.`
+  return term ? '' : `Enter a search term for ${provider.name}.`
+})
 const hasQuery = computed(() => !!query.value.trim())
+const hasTerm = computed(() => !!parsedQuery.value.term)
 const isActive = computed(() => props.view.kind !== 'widget' || focused.value)
 const showResults = computed(() => isActive.value && (hasQuery.value || !!error.value || !props.context.search))
 let loaded = false
@@ -40,20 +59,22 @@ function readSettings() {
 }
 readSettings()
 
-function prune() {
-  const ids = new Set(selectedProviders.value.map(provider => provider.id))
-  snapshots.value = snapshots.value.filter(snapshot => ids.has(snapshot.providerId))
+function resetSearch() {
+  request?.abort()
+  revision++
+  loading.value = false
+  loaded = false
+  snapshots.value = []
 }
 async function load() {
   request?.abort()
   const current = ++revision
-  prune()
-  if (!props.context.search || error.value || !hasQuery.value || !isActive.value || props.view.signal.aborted) { loading.value = false; return }
+  if (!props.context.search || error.value || !hasTerm.value || !isActive.value || props.view.signal.aborted) { loading.value = false; return }
+  const ids = searchedProviders.value.map(provider => provider.id)
+  if (!ids.length) { snapshots.value = []; loading.value = false; loaded = true; return }
   const controller = new AbortController()
   request = controller
   const signal = AbortSignal.any([controller.signal, props.view.signal])
-  const ids = selectedProviders.value.map(provider => provider.id)
-  if (!ids.length) { snapshots.value = []; loading.value = false; loaded = true; return }
   loading.value = true
   try {
     const results = await props.context.search.query(ids, {
@@ -75,21 +96,21 @@ async function load() {
 function searchChanged() {
   providers.value = props.context.search?.list() ?? []
   // A connection or account may have changed. Never show its previous entries while rereading.
-  snapshots.value = []
-  loaded = false
-  if (hasQuery.value && isActive.value) void load()
+  resetSearch()
+  if (hasTerm.value && isActive.value) void load()
 }
 const unsubscribeSearch = props.context.search?.subscribe(searchChanged)
 const unsubscribeStorage = props.context.storage.subscribe(() => { readSettings(); searchChanged() })
-watch(query, () => {
+watch(query, (_, previous) => {
   active.value = 0
-  if (!hasQuery.value) { request?.abort(); revision++; loading.value = false; loaded = false; return }
+  if (!hasTerm.value || parseQuery(previous, providers.value).providerId !== parsedQuery.value.providerId) resetSearch()
+  if (!hasTerm.value) return
   if (error.value) readSettings()
   if (!loaded && !loading.value && isActive.value) void load()
 })
 watch(matches, () => { active.value = Math.min(active.value, Math.max(0, matches.value.length - 1)) })
 watch(focused, activeNow => {
-  if (activeNow && hasQuery.value && !loaded && !loading.value) void load()
+  if (activeNow && hasTerm.value && !loaded && !loading.value) void load()
   if (!activeNow && props.view.kind === 'widget') { request?.abort(); revision++; loading.value = false }
 })
 function measureDropdown() {
@@ -146,9 +167,10 @@ function openProvider(providerId: string) { props.context.search?.open(providerI
       <p v-if="!context.search" class="fp-error fuzzy-status">Update Frogpond to use shared plugin search.</p>
       <p v-if="error" class="fp-error fuzzy-status" role="alert">{{ error }}</p>
       <template v-if="hasQuery && context.search">
-        <p v-if="loading" class="fp-muted fuzzy-status" role="status">Searching…</p>
-        <p v-if="!selectedProviders.length" class="fp-muted fuzzy-status">No search sources selected.</p>
-        <p v-else-if="!loading && !matches.length && !error" class="fp-muted fuzzy-status" role="status">No matches.</p>
+        <p v-if="scopeHint" class="fp-muted fuzzy-status" role="status">{{ scopeHint }}</p>
+        <p v-else-if="loading" class="fp-muted fuzzy-status" role="status">Searching…</p>
+        <p v-else-if="!selectedProviders.length" class="fp-muted fuzzy-status">No search sources selected.</p>
+        <p v-else-if="!matches.length && !error" class="fp-muted fuzzy-status" role="status">No matches.</p>
       </template>
       <ul :id="listId" ref="list" class="fuzzy-results" role="listbox" aria-label="Search results">
         <li v-for="(match, index) in matches" :id="`${listId}-${index}`" :key="`${match.providerId}:${match.id}`" role="option" :aria-selected="index === active" @pointermove="active = index">

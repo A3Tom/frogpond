@@ -26,14 +26,21 @@ const { state, storageError, updateSettings, resetPhotoOffset, nextPhoto } = use
 const { now, time, period, dateLabel, greeting, dateKey } = useClock(() => state.settings)
 type Panel = 'photo' | 'todos' | 'settings' | `plugin:${string}` | `configure:${string}`
 const panel = ref<Panel | null>(null)
-const focusRequests = ref<Record<string, number>>({})
+const panelFocusRequests = ref<Record<string, number>>({})
+const widgetFocusRequest = shallowRef<{ pluginId: string; request: number }>()
 let focusRevision = 0
-function requestPluginFocus(id: string, kind: 'panel' | 'widget') {
-  focusRequests.value[`${id}:${kind}`] = ++focusRevision
+function requestPanelFocus(id: string) {
+  panelFocusRequests.value[id] = ++focusRevision
 }
-function consumePluginFocus(id: string, kind: 'panel' | 'widget', request: number) {
-  const key = `${id}:${kind}`
-  if (focusRequests.value[key] === request) delete focusRequests.value[key]
+function consumePanelFocus(id: string, request: number) {
+  if (panelFocusRequests.value[id] === request) delete panelFocusRequests.value[id]
+}
+function completeWidgetFocus(request: number, handled: boolean) {
+  const current = widgetFocusRequest.value
+  if (current?.request !== request) return
+  widgetFocusRequest.value = undefined
+  if (handled) panel.value = null
+  else openPluginPanel(current.pluginId)
 }
 const panelActions = shallowRef<PanelAction[]>([])
 const publishPanelActions = shallowRef<(actions: PanelAction[]) => void>(() => {})
@@ -124,15 +131,21 @@ const thoughts = [
 ]
 const thought = computed(() => thoughts[Number(dateKey.value.replaceAll('-', '')) % thoughts.length])
 async function togglePanel(name: Panel, event?: Event) {
+  widgetFocusRequest.value = undefined
   if (panel.value === name) { closePanel(); return }
   lastTrigger = (event?.currentTarget as HTMLElement | undefined) ?? (document.activeElement as HTMLElement | null)
   panel.value = name
   if (surface.value) surface.value.scrollTop = 0
   await nextTick()
   surface.value?.querySelector<HTMLElement>('.panel-shell .panel-close')?.focus({ preventScroll: true })
-  if (name.startsWith('plugin:') && panel.value === name) requestPluginFocus(name.slice('plugin:'.length), 'panel')
+  if (name.startsWith('plugin:') && panel.value === name) requestPanelFocus(name.slice('plugin:'.length))
+}
+function openPluginPanel(id: string) {
+  if (panel.value === `plugin:${id}`) requestPanelFocus(id)
+  else void togglePanel(`plugin:${id}`)
 }
 function closePanel() {
+  widgetFocusRequest.value = undefined
   panel.value = null
   const trigger = lastTrigger?.isConnected ? lastTrigger : surface.value?.querySelector<HTMLElement>('.customize-button')
   trigger?.focus({ preventScroll: true })
@@ -163,20 +176,15 @@ function handleKey(event: KeyboardEvent) {
   if (!plugin) return
   event.preventDefault()
   if (preferences[plugin.id]?.widget && plugin.views.widget) {
-    panel.value = null
-    requestPluginFocus(plugin.id, 'widget')
-  } else if (panel.value === `plugin:${plugin.id}`) requestPluginFocus(plugin.id, 'panel')
-  else void togglePanel(`plugin:${plugin.id}`)
+    widgetFocusRequest.value = { pluginId: plugin.id, request: ++focusRevision }
+  } else openPluginPanel(plugin.id)
 }
 function todaysPhoto() { state.photoOffset = 0; state.photoDate = dateKey.value }
 async function importConfiguration(manifest: ConfigManifest, signal: AbortSignal) {
   await applyConfigManifest(manifest, signal)
   window.location.reload()
 }
-plugins.setPanelHandler(id => {
-  if (panel.value !== `plugin:${id}`) void togglePanel(`plugin:${id}`)
-  else requestPluginFocus(id, 'panel')
-})
+plugins.setPanelHandler(openPluginPanel)
 onMounted(() => {
   document.addEventListener('pointerdown', handlePointer); document.addEventListener('keydown', handleKey)
   // Catalog and optional packages follow the baseline render; no addition delays the clock.
@@ -196,7 +204,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
     <ClockWidget :time="time" :period="period" :date-label="dateLabel" :greeting="greeting" :settings="state.settings">
       <div v-if="clockWidgetPlugins.length" class="clock-widgets">
         <section v-for="plugin in clockWidgetPlugins" :key="plugin.id" class="clock-plugin-widget" :class="[`clock-plugin-widget--${preferences[plugin.id]?.widgetSize}`, { 'plugin-widget--dialog': plugin.views.panel?.presentation === 'dialog', 'plugin-widget--active': focusedDialogWidget?.id === plugin.id }]" :data-dialog-widget="plugin.views.panel?.presentation === 'dialog' ? plugin.id : undefined" :aria-label="`${plugin.name} widget`">
-          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="focusRequests[`${plugin.id}:widget`]" @focused="consumePluginFocus(plugin.id, 'widget', $event)" />
+          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="widgetFocusRequest?.pluginId === plugin.id ? widgetFocusRequest.request : undefined" @focus-result="completeWidgetFocus" />
         </section>
       </div>
     </ClockWidget>
@@ -205,7 +213,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
       <div v-for="side in widgetSides" :key="side" class="widget-column" :class="`widget-column--${side}`">
         <section v-for="plugin in sideWidgetPlugins.filter(item => preferences[item.id]?.widgetSide === side)" :key="plugin.id" class="plugin-widget" :class="[`plugin-widget--${preferences[plugin.id]?.widgetSize}`, { 'plugin-widget--dialog': plugin.views.panel?.presentation === 'dialog', 'plugin-widget--active': focusedDialogWidget?.id === plugin.id }]" :data-dialog-widget="plugin.views.panel?.presentation === 'dialog' ? plugin.id : undefined" :aria-label="`${plugin.name} widget`">
           <header v-if="plugin.views.panel?.presentation !== 'dialog'"><h2>{{ plugin.name }}</h2><button v-if="plugin.views.panel" class="text-button" type="button" :aria-label="`Open ${plugin.name}`" data-panel-trigger @click="togglePanel(`plugin:${plugin.id}`, $event)">Open</button></header>
-          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="focusRequests[`${plugin.id}:widget`]" @focused="consumePluginFocus(plugin.id, 'widget', $event)" />
+          <PluginView :runtime="plugins" :plugin-id="plugin.id" kind="widget" :focus-request="widgetFocusRequest?.pluginId === plugin.id ? widgetFocusRequest.request : undefined" @focus-result="completeWidgetFocus" />
         </section>
       </div>
     </div>
@@ -221,7 +229,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', handlePointe
     <Transition name="search-backdrop"><div v-if="dialogPanel || focusedDialogWidget" class="plugin-dialog-backdrop" aria-hidden="true" @pointerdown.prevent="dismissDialog" /></Transition>
     <Transition name="panel">
       <PanelShell v-if="panelPlugin" :id="`plugin-${panelPlugin.id}`" :key="panel ?? undefined" class="plugin-panel" :class="[`plugin-panel--${preferences[panelPlugin.id]?.panelSide}`, `plugin-panel--${preferences[panelPlugin.id]?.panelSize}`, { 'plugin-panel--drawer': panelPlugin.views.panel?.presentation === 'drawer' && !panel?.startsWith('configure:'), 'plugin-panel--dialog': dialogPanel }]" :title="panel?.startsWith('configure:') ? `Configure ${panelPlugin.name}` : panelPlugin.name" :actions="panelActions" :chromeless="!!dialogPanel" @close="closePanel">
-        <PluginView :runtime="plugins" :plugin-id="panelPlugin.id" :kind="panel?.startsWith('configure:') ? 'settings' : 'panel'" :focus-request="panel?.startsWith('plugin:') ? focusRequests[`${panelPlugin.id}:panel`] : undefined" :on-panel-actions="publishPanelActions" @focused="consumePluginFocus(panelPlugin.id, 'panel', $event)" />
+        <PluginView :runtime="plugins" :plugin-id="panelPlugin.id" :kind="panel?.startsWith('configure:') ? 'settings' : 'panel'" :focus-request="panel?.startsWith('plugin:') ? panelFocusRequests[panelPlugin.id] : undefined" :on-panel-actions="publishPanelActions" @focus-result="consumePanelFocus(panelPlugin.id, $event)" />
       </PanelShell>
     </Transition>
 

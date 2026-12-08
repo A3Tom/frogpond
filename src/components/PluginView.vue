@@ -4,7 +4,7 @@ import type { PluginRuntime } from '../plugins/runtime'
 import type { Dispose, PanelAction, ViewKind } from '../plugins/sdk'
 
 const props = defineProps<{ runtime: PluginRuntime; pluginId: string; kind: ViewKind; focusRequest?: number; onPanelActions?: (actions: PanelAction[]) => void }>()
-const emit = defineEmits<{ focused: [request: number] }>()
+const emit = defineEmits<{ focusResult: [request: number, handled: boolean] }>()
 // Capture this mount's callback so a leaving view cannot update its successor.
 const publishActions = props.kind === 'panel' ? props.onPanelActions : undefined
 const element = ref<HTMLElement>()
@@ -15,13 +15,16 @@ let dispose: Dispose | undefined
 let focusHandler: (() => void) | undefined
 let focusPending = !!props.focusRequest
 async function focusView() {
-  if (!focusPending || !focusHandler) return
+  if (!focusPending) return
   await nextTick()
-  if (!focusPending || controller.signal.aborted || !focusHandler) return
+  if (!focusPending || controller.signal.aborted) return
   const request = props.focusRequest
+  if (request === undefined) return
+  const handler = focusHandler
+  if (!handler && (props.kind !== 'widget' || loading.value)) return
   focusPending = false
-  focusHandler()
-  if (request !== undefined) emit('focused', request)
+  handler?.()
+  emit('focusResult', request, !!handler)
 }
 watch(() => props.focusRequest, request => { focusPending = !!request; void focusView() })
 onMounted(async () => {
@@ -34,7 +37,10 @@ onMounted(async () => {
       error.value = cause instanceof Error ? cause.message : 'This view could not be opened.'
       publishActions?.([])
     }
-  } finally { loading.value = false }
+  } finally {
+    loading.value = false
+    if (props.kind === 'widget') void focusView()
+  }
 })
 onBeforeUnmount(() => { controller.abort(); dispose?.(); publishActions?.([]) })
 </script>

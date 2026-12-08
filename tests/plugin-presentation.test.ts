@@ -49,6 +49,41 @@ describe('plugin launchers and drawers', () => {
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, defaultConnections: 'selected' }] })).toThrow('default connection selection')
   })
 
+  it('opens the first hotbar panel with 1 when its visible widget has no focus handler', async () => {
+    const links: InstalledPlugin = {
+      ...plugin, id: 'test.links', name: 'Links', icon: 'links',
+      views: { ...plugin.views, widget: { sizes: ['compact'], positions: ['clock'] } },
+    }
+    modules.loadCatalog.mockResolvedValue({ version: 1, packages: [links] })
+    modules.importPackage.mockResolvedValue({ createPlugin: () => ({
+      panel: (element: HTMLElement) => { element.textContent = 'All links'; return () => {} },
+      widget: (element: HTMLElement) => { element.textContent = 'Favourite links'; return () => {} },
+    }) })
+    app = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await app.get('.customize-button').trigger('click')
+    await app.get('[aria-label="Enable Links"]').trigger('click')
+    await app.get('[aria-label="Show Links widget"]').trigger('click')
+    await app.get('[aria-label="Close what\'s in yer pond"]').trigger('click')
+    await flushPromises()
+
+    const launcher = app.get<HTMLButtonElement>('.plugin-launcher [aria-label="Links"]')
+    expect(launcher.attributes('aria-keyshortcuts')).toBe('1')
+    expect(app.get('.clock-widgets').text()).toBe('Favourite links')
+    const shortcut = new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })
+    launcher.element.focus()
+    launcher.element.dispatchEvent(shortcut)
+    await flushPromises()
+
+    expect(shortcut.defaultPrevented).toBe(true)
+    expect(launcher.attributes('aria-expanded')).toBe('true')
+    const panel = app.get('.plugin-panel')
+    expect(panel.text()).toContain('All links')
+    panel.get('.panel-close').element.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(app.get('.plugin-panel').element).toBe(panel.element)
+  })
+
   it('moves a widget between the clock group and side column, preserves placement, and honours visibility', async () => {
     const clockPlugin: InstalledPlugin = { ...plugin, views: { ...plugin.views, widget: { sizes: ['compact'], positions: ['clock', 'right'] } } }
     modules.loadCatalog.mockResolvedValue({ version: 1, packages: [clockPlugin] })

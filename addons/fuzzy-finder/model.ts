@@ -3,6 +3,32 @@ import type { Json, SearchItem, SearchProvider, SearchProviderResult } from '../
 export type FinderPreferences = { version: 1; disabledProviderIds: string[]; [key: string]: Json }
 export type SearchMatch = SearchItem & { providerId: string; providerName: string; score: number }
 
+const providerShorthands = new Map([
+  ['curated.links', 'links'],
+  ['repository.activity', 'repos'],
+])
+
+export function providerShorthand(id: string): string { return providerShorthands.get(id) ?? id }
+
+export function parseQuery(input: string, providers: SearchProvider[]): { term: string; providerId?: string; incompleteScope?: string } {
+  const query = input.trim()
+  const prefix = /^\/([a-z0-9][a-z0-9._-]*)?(?=\s|$)/i.exec(query)
+  if (!prefix) return { term: query }
+
+  const shorthand = (prefix[1] ?? '').toLowerCase()
+  const term = query.slice(prefix[0].length).trimStart()
+  const providerId = [...providerShorthands].find(([id, alias]) => id === shorthand || alias === shorthand)?.[0]
+    ?? providers.find(provider => provider.id === shorthand)?.id
+  // Keep an explicit scope even if its provider becomes unavailable.
+  if (providerId || (shorthand && term)) return { providerId: providerId ?? shorthand, term }
+
+  if (prefix[0] === query && (!shorthand
+    || [...providerShorthands.values()].some(alias => alias.startsWith(shorthand))
+    || providers.some(provider => provider.id.startsWith(shorthand)))) return { term: '', incompleteScope: shorthand }
+
+  return { term: query }
+}
+
 export function emptyPreferences(): FinderPreferences { return { version: 1, disabledProviderIds: [] } }
 
 export function readPreferences(value: unknown): FinderPreferences {

@@ -2,6 +2,10 @@
 
 Search the data offered by other enabled Frogpond plugins from one compact search box. Matching supports partial names and ordered letters, so `frgpd` can find `Frogpond`. Results show which plugin supplied them. Links and remote repositories open their URL; a local repository without a remote opens Repositories.
 
+## Search one plugin
+
+Type `/links frogpond` to search Links or `/repos frogpond` to search Repositories. Prefixes are case insensitive. Type `/` to see the available prefixes, or find them beside each plugin in Fuzzy Find's settings. Fuzzy Find reserves `/links` and `/repos` and uses package IDs as prefixes for other searchable plugins. A prefix followed by a space and search terms queries only that source, which must be enabled and selected in Fuzzy Find. Omit the prefix to search across your selected plugins.
+
 ## Build and install
 
 From the Frogpond checkout, using its existing npm dependencies:
@@ -17,7 +21,7 @@ Build the host once after updating to the shared-search SDK, reload its extensio
 ## Customize
 
 1. Enable **Fuzzy Find** and the plugins you want to search.
-2. Open **Customize → Plugins → Fuzzy Find → Configure** and choose the searchable plugins. For example, turn **Search Links** off and keep **Search Repositories** on to see only repository matches for `frogpond`. These choices do not disable the plugins themselves.
+2. Open **Customize → Plugins → Fuzzy Find → Configure** and choose which plugins Fuzzy Find can search. These choices apply to both general and scoped searches.
 3. Set the plugin's keyboard shortcut in Customize. Click the **record icon** beside the shortcut, press a combination such as **Ctrl+Space**, then press **Enter** to save. Press **Escape** or click the recording icon again to cancel. You can also type `Ctrl+Space` and press Enter. On the Frogpond page, the shortcut reveals and focuses search in a centered popup. Browser-reserved shortcuts may be unavailable.
 4. Enable **Always display search box** to keep search on the page. Its default placement is below the clock; the shortcut focuses the existing box when visible.
 

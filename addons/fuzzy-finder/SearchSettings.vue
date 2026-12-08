@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { Json, PluginContext } from '../../src/plugins/sdk'
-import { emptyPreferences, readPreferences, type FinderPreferences } from './model'
+import { emptyPreferences, providerShorthand, readPreferences, type FinderPreferences } from './model'
 
 const props = defineProps<{ context: PluginContext }>()
 const preferences = shallowRef<FinderPreferences>(emptyPreferences())
@@ -35,7 +35,7 @@ function toggleProvider(id: string) {
     <p v-if="!available" class="fp-error">Update Frogpond to use shared plugin search.</p>
     <p v-else-if="!providers.length" class="fp-muted">Enable a searchable plugin, such as Links or Repositories, in Customize.</p>
     <label v-for="provider in providers" :key="provider.id" class="fp-row fuzzy-provider">
-      <span>{{ provider.name }}</span>
+      <span>{{ provider.name }} <code class="fp-muted">/{{ providerShorthand(provider.id) }}</code></span>
       <input type="checkbox" :aria-label="`Search ${provider.name}`" :checked="!preferences.disabledProviderIds.includes(provider.id)" :disabled="!!error" @change="toggleProvider(provider.id)" />
     </label>
     <p class="fp-muted">Set the keyboard shortcut and always-visible search box in this plugin’s Customize controls.</p>
@@ -44,5 +44,6 @@ function toggleProvider(id: string) {
 
 <style>
 [data-plugin="fuzzy.finder"] .fuzzy-provider { justify-content: space-between; gap: 1rem; }
+[data-plugin="fuzzy.finder"] .fuzzy-provider code { overflow-wrap: anywhere; }
 [data-plugin="fuzzy.finder"] .fuzzy-provider input { accent-color: var(--accent); width: 1rem; height: 1rem; }
 </style>
