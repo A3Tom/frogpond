@@ -22,6 +22,7 @@ const paths: Record<string, string> = {
   links: 'M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2',
   pipelines: 'M3 9h6v6H3V9Zm12-6h6v6h-6V3Zm0 12h6v6h-6v-6ZM9 12h3M12 6v12M12 6h3M12 18h3',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.5 4.5L21 21',
+  azure: 'M9 3h6L8 18H3L9 3Zm6 0 6 18H9l7-5-3.5-6',
 }
 </script>
 

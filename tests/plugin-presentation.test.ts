@@ -32,6 +32,7 @@ describe('plugin launchers and drawers', () => {
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'links' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'pipelines' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'search' }] }).packages).toHaveLength(1)
+    expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'azure' }] }).packages).toHaveLength(1)
     expect(parseCatalog({ version: 1, packages: [{ ...plugin, icon: undefined, views: { panel: { sizes: ['regular'], positions: ['left'] } } }] }).packages).toHaveLength(1)
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, icon: 'arbitrary-markup' }] })).toThrow('launcher icon')
     expect(() => parseCatalog({ version: 1, packages: [{ ...plugin, views: { panel: { ...plugin.views.panel, presentation: 'arbitrary' } } }] })).toThrow('panel presentation')
@@ -131,6 +132,7 @@ describe('plugin launchers and drawers', () => {
     ['Links', 'links'],
     ['Pipelines', 'pipelines'],
     ['Fuzzy Find', 'search'],
+    ['Azure Resources', 'azure'],
   ] as const)('toggles the accessible %s icon drawer and restores focus after Escape', async (name, icon) => {
     modules.loadCatalog.mockResolvedValue({ version: 1, packages: [{ ...plugin, name, icon }] })
     app = mount(App, { attachTo: document.body })

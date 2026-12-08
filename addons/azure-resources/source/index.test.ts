@@ -11,10 +11,16 @@ function nativePort() {
     disconnect: vi.fn(),
   }
   const connectNative = vi.fn(() => port)
-  vi.stubGlobal('chrome', { runtime: { connectNative } })
+  const runtime = { connectNative, lastError: undefined as { message: string } | undefined }
+  vi.stubGlobal('chrome', { runtime })
   return {
     port, connectNative, messages, disconnects,
     emit(value: unknown) { for (const listener of messages) listener(value) },
+    disconnect(message: string) {
+      runtime.lastError = { message }
+      for (const listener of disconnects) listener()
+      runtime.lastError = undefined
+    },
   }
 }
 
@@ -60,5 +66,18 @@ describe('Azure Resource Manager connection', () => {
     expect(port.postMessage).toHaveBeenCalledWith({ version: 1, action: 'check', tenantId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' })
     emit({ version: 1, kind: 'done' })
     await expect(result).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['Specified native messaging host not found.', '--flatpak com.google.Chrome'],
+    ['Access to the specified native messaging host is forbidden.', 'does not allow this Frogpond extension ID'],
+    ['Failed to start native messaging host.', 'could not start it. Re-run the registration command with --check'],
+    ['Native host has exited.', 'verify the Azure Resources bridge permission'],
+    ['Error when communicating with the native messaging host.', 'could not read the Azure Resources helper response'],
+  ])('gives an actionable diagnosis for %s', async (message, guidance) => {
+    const { disconnect } = nativePort()
+    const result = createSource().connect(request())
+    disconnect(message)
+    await expect(result).rejects.toThrow(guidance)
   })
 })

@@ -24,7 +24,7 @@ interface PackageBase {
 export interface PluginMetadata extends PackageBase {
   kind: 'plugin'
   /** A host-rendered icon replaces the launcher's visible name. */
-  icon?: 'repository' | 'links' | 'pipelines' | 'search'
+  icon?: 'repository' | 'links' | 'pipelines' | 'search' | 'azure'
   views: {
     panel?: { sizes: PanelSize[]; positions: Side[]; presentation?: 'drawer' | 'dialog' }
     widget?: { sizes: WidgetSize[]; positions: WidgetPosition[] }

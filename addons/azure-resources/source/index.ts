@@ -25,10 +25,12 @@ const helperMessages = new Map([
 ])
 
 function nativeFailure(message = '') {
-  if (/native messaging host.*not found/i.test(message)) return new Error('Register the Azure resources helper for this browser and reconnect in Customize.')
-  if (/forbidden|not allowed/i.test(message)) return new Error('Register the Azure resources helper again using this browser’s Frogpond extension ID.')
-  if (/failed to start/i.test(message)) return new Error('The browser could not start the Azure resources helper. Check its registration and Node installation.')
-  return new Error('The Azure resources helper did not finish. Check its registration and try again.')
+  if (/native messaging host.*not found/i.test(message)) return new Error('The browser could not find the Azure Resources helper. Register it for this browser and reconnect in Customize. For Flatpak Chrome, use --flatpak com.google.Chrome and follow the printed bridge setup instructions.')
+  if (/forbidden|not allowed/i.test(message)) return new Error('The Azure Resources helper registration does not allow this Frogpond extension ID. Register again using the ID shown in this browser’s extensions page.')
+  if (/failed to start/i.test(message)) return new Error('The browser found the Azure Resources helper but could not start it. Re-run the registration command with --check to check its launcher and Flatpak bridge permission, if applicable.')
+  if (/host has exited/i.test(message)) return new Error('The Azure Resources helper exited before replying. Check the registered Node installation. For a Flatpak browser, re-run registration with --check and verify the Azure Resources bridge permission.')
+  if (/communicating with/i.test(message)) return new Error('The browser could not read the Azure Resources helper response. Update the helper files from the Frogpond checkout and reconnect in Customize.')
+  return new Error('The Azure Resources helper is unavailable. Re-run its registration command with --check for this browser and Frogpond extension ID.')
 }
 
 function invalidResponse() { return new Error('The Azure resources helper returned an unreadable response. Update its files and reconnect.') }
