@@ -8,12 +8,12 @@ Type `/links frogpond` to search Links, `/repos frogpond` to search Repositories
 
 ## Build and install
 
-From the Frogpond checkout, using its existing npm dependencies:
+Install the workspace dependencies with `pnpm install`, then run these commands from the Frogpond checkout.
 
 ```sh
-npm --prefix addons/fuzzy-finder run test
-npm --prefix addons/fuzzy-finder run build
-npm run addons:install -- "$PWD/addons/fuzzy-finder/dist"
+pnpm --filter "./addons/fuzzy-finder" run test
+pnpm --filter "./addons/fuzzy-finder" run build
+pnpm run addons:install "$PWD/addons/fuzzy-finder/dist"
 ```
 
 Build the host once after updating to the shared-search SDK, reload its extension card, then open a fresh tab. Future compatible add-on updates need only their own build and installation.

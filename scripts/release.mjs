@@ -33,8 +33,11 @@ function run(command, args) {
 }
 
 async function main() {
-  assert(process.env.npm_execpath, 'Run this script with npm run release')
-  const npm = (...args) => run(process.execPath, [process.env.npm_execpath, ...args])
+  const pnpmPath = process.env.npm_execpath
+  assert(pnpmPath && process.env.npm_config_user_agent?.startsWith('pnpm/'), 'Run this script with pnpm run release')
+  const pnpm = (...args) => /\.[cm]?js$/i.test(pnpmPath)
+    ? run(process.execPath, [pnpmPath, ...args])
+    : run(pnpmPath, args)
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   const manifest = JSON.parse(await readFile(path.join(root, 'public/manifest.json'), 'utf8'))
   assert.match(manifest.version, /^\d+(?:\.\d+){0,3}$/, 'Use a numeric extension version for release filenames')
@@ -47,15 +50,15 @@ async function main() {
   try {
     const core = path.join(staged, 'core')
     const bundled = path.join(staged, 'bundled')
-    await npm('run', 'typecheck')
+    await pnpm('run', 'typecheck')
     // An isolated Vite build deliberately skips the personal build's restore step.
     await build({ root, configFile: path.join(root, 'vite.config.ts'), build: { outDir: core, emptyOutDir: true } })
     const verifiedCore = await verifyExtension(core)
     assert.deepEqual(verifiedCore.packages, [], 'Core release must contain no installed packages')
 
-    await npm('--prefix', 'addons/curated-links', 'run', 'build')
-    await npm('--prefix', 'addons/fuzzy-finder', 'run', 'build')
-    await npm('--prefix', 'addons/repository-activity', 'run', 'build')
+    await pnpm('--dir', 'addons/curated-links', 'run', 'build')
+    await pnpm('--dir', 'addons/fuzzy-finder', 'run', 'build')
+    await pnpm('--dir', 'addons/repository-activity', 'run', 'build')
     await cp(core, bundled, { recursive: true })
     const packages = await assemblePackages(bundled, bundledPackages.map(pkg => path.join(root, pkg.directory)))
     assert.deepEqual(packages.map(pkg => pkg.id), bundledPackages.map(pkg => pkg.id), 'Unexpected bundled package IDs')

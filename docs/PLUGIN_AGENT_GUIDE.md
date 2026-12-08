@@ -288,7 +288,7 @@ function save() {
 </template>
 ```
 
-In the plugin directory, copy the SDK, install dependencies, and build. Set `FROGPOND_ROOT` to the actual checkout first:
+This standalone starter uses npm in its own project directory. Set `FROGPOND_ROOT` to the actual checkout, then copy the SDK, install dependencies, and build.
 
 ```sh
 FROGPOND_ROOT=/absolute/path/to/frogpond
@@ -420,14 +420,14 @@ The extension's executable code must be local and precompiled: no CDN imports, r
 Build only the package during iteration. In the Frogpond checkout, install its compiled output:
 
 ```sh
-npm run addons:install -- /absolute/path/to/my-note/dist
-npm run addons:list
+pnpm run addons:install /absolute/path/to/my-note/dist
+pnpm run addons:list
 node scripts/verify-extension.mjs
 ```
 
-These commands assume Frogpond already has a built `dist/index.html`. If it has never been built, run `npm run build` once in the Frogpond checkout; ordinary package updates do not require that rebuild. The installer validates metadata/assets, saves a durable gitignored copy under `.frogpond-addons/packages/`, and generates `dist/addons/`. Do not hand-edit the catalog, durable store, or core imports. Reinstall the same stable ID to update it; the content hash changes even without a version bump. A later core build restores installed packages automatically.
+These commands assume Frogpond already has a built `dist/index.html`. If it has never been built, run `pnpm run build` once in the Frogpond checkout; ordinary package updates do not require that rebuild. The installer validates metadata/assets, saves a durable gitignored copy under `.frogpond-addons/packages/`, and generates `dist/addons/`. Do not hand-edit the catalog, durable store, or core imports. Reinstall the same stable ID to update it; the content hash changes even without a version bump. A later core build restores installed packages automatically.
 
-Reload Frogpond at `chrome://extensions` or `edge://extensions`, open a fresh new tab, and enable the plugin in **Customize**. Widgets have a separate **Show widget** switch. Configure and select connections there for source-backed plugins. Existing open tabs can retain old code until reloaded. `npm run dev` uses the empty public catalog; use the built unpacked extension for final checks. `npm run preview` after build/install is useful for layout but has different storage and is not proof of extension CSP/permissions.
+Reload Frogpond at `chrome://extensions` or `edge://extensions`, open a fresh new tab, and enable the plugin in **Customize**. Widgets have a separate **Show widget** switch. Configure and select connections there for source-backed plugins. Existing open tabs can retain old code until reloaded. `pnpm run dev` uses the empty public catalog; use the built unpacked extension for final checks. `pnpm run preview` after build/install is useful for layout but has different storage and is not proof of extension CSP/permissions.
 
 Keep verification proportional to the change:
 

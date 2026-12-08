@@ -147,7 +147,7 @@ export async function restore() {
 }
 
 async function install(directories) {
-  assert(directories.length > 0, 'Usage: npm run addons:install -- /path/to/built/package [...]')
+  assert(directories.length > 0, 'Usage: pnpm run addons:install /path/to/built/package [...]')
   // Validate the whole requested batch before touching a working package.
   const candidates = []
   for (const directory of directories) {
@@ -170,7 +170,7 @@ async function install(directories) {
     console.log(`Installed ${pkg.name} (${pkg.id}) into the private local store.`)
   }
   if (await exists(path.join(dist, 'index.html'))) await restore()
-  else console.log('Run npm run build to create Frogpond with these additions.')
+  else console.log('Run pnpm run build to create Frogpond with these additions.')
 }
 
 async function main() {
@@ -178,7 +178,7 @@ async function main() {
   if (command === 'install') await install(args)
   else if (command === 'restore') await restore()
   else if (command === 'remove') {
-    assert(args.length === 1 && idPattern.test(args[0]), 'Usage: npm run addons:remove -- package.id')
+    assert(args.length === 1 && idPattern.test(args[0]), 'Usage: pnpm run addons:remove package.id')
     await rm(path.join(store, args[0]), { recursive: true, force: true })
     if (await exists(path.join(dist, 'index.html'))) await restore()
     console.log('Package removed; browser-saved settings and data are retained.')

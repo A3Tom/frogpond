@@ -6,14 +6,16 @@ Browse your Azure subscriptions, resource groups, and resources in an expandable
 
 Use the Azure CLI installed on the same system as the helper and sign in with the account you use to view Azure. The add-on uses public Azure (`AzureCloud`). Keep the checkout and Node installation in place after registering the helper. [Install the Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) · [Sign in to Azure CLI](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively)
 
+Install the workspace dependencies with `pnpm install` from the Frogpond checkout, then run these commands.
+
 ```sh
 az login
-npm --prefix addons/azure-resources run build
-npm --prefix addons/fuzzy-finder run build
-npm run addons:install -- addons/azure-resources/dist/source addons/azure-resources/dist/plugin addons/fuzzy-finder/dist
+pnpm --filter "./addons/azure-resources" run build
+pnpm --filter "./addons/fuzzy-finder" run build
+pnpm run addons:install addons/azure-resources/dist/source addons/azure-resources/dist/plugin addons/fuzzy-finder/dist
 ```
 
-If Frogpond is already installed with Fuzzy Find, you can reuse it and skip rebuilding and reinstalling that package. If `dist` has no Frogpond build yet, run `npm run build` and [load it unpacked](../../docs/USAGE.md#install).
+If Frogpond is already installed with Fuzzy Find, you can reuse it and skip rebuilding and reinstalling that package. If `dist` has no Frogpond build yet, run `pnpm run build` and [load it unpacked](../../docs/USAGE.md#install).
 
 Get Frogpond's extension ID from `chrome://extensions` or `edge://extensions`, then register the helper from the checkout.
 
@@ -50,7 +52,7 @@ The helper sends names, identifiers, types, and locations to Frogpond. Azure tok
 ## Check the add-on
 
 ```sh
-npm --prefix addons/azure-resources test
-npm --prefix addons/azure-resources run build
+pnpm --filter "./addons/azure-resources" run test
+pnpm --filter "./addons/azure-resources" run build
 node scripts/verify-extension.mjs
 ```

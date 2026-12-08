@@ -8,13 +8,13 @@ Daily landscapes. A big clock. Your to-do lists, a click away. Optional add-ons 
 
 ## Get started
 
-You'll need **Node.js 22.18+ (22.x) or 24.12+**, npm, and Chrome or Edge.
+You'll need **Node.js 22.18+ (22.x) or 24.12+**, pnpm, and Chrome or Edge. Use the pnpm version pinned in [package.json](package.json).
 
 ```sh
 git clone https://github.com/A3Tom/frogpond.git
 cd frogpond
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 ```
 
 1. Open `chrome://extensions` or `edge://extensions`.
@@ -36,7 +36,7 @@ Want more? Add [Links](addons/curated-links/README.md), [Repositories and Pipeli
 
 ## Working on Frogpond?
 
-Run `npm run dev` for a local preview and `npm run check` to validate changes. Preview and extension storage are separate. After core changes, run `npm run build`, click **Reload** on the extension card, and open a fresh tab.
+Run `pnpm run dev` for a local preview and `pnpm run check` to validate changes. Preview and extension storage are separate. After core changes, run `pnpm run build`, click **Reload** on the extension card, and open a fresh tab.
 
 - [Using Frogpond, settings, and backups](docs/USAGE.md)
 - [Development and installing add-ons](docs/DEVELOPMENT.md)

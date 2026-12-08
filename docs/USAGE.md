@@ -6,7 +6,7 @@
 
 Frogpond runs as an unpacked extension in Chrome or Edge.
 
-If you have a [release build](RELEASES.md), extract the chosen extension ZIP into a permanent folder. If you are building from source, follow [development setup](DEVELOPMENT.md), then run `npm run build`.
+If you have a [release build](RELEASES.md), extract the chosen extension ZIP into a permanent folder. If you are building from source, follow [development setup](DEVELOPMENT.md), then run `pnpm run build`.
 
 1. Open `chrome://extensions` or `edge://extensions`.
 2. Enable **Developer mode**.

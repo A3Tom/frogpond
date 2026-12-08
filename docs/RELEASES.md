@@ -24,12 +24,14 @@ The workflow runs core checks, add-on tests, and release packaging tests, builds
 
 ## Build locally
 
-Use the [supported Node version](DEVELOPMENT.md) and Python 3, with `python3` on your PATH. From the repository root:
+Use the supported Node and pnpm versions and put `python3` on your PATH. [Development setup](DEVELOPMENT.md)
+
+Run these commands from the repository root.
 
 ```sh
-npm ci
-npm run release:test
-npm run release
+pnpm install --frozen-lockfile
+pnpm run release:test
+pnpm run release
 ```
 
 Outputs go into the gitignored `releases/` directory. The [release script](../scripts/release.mjs) builds core in temporary staging and explicitly compiles the seven bundled packages from their current source. It rebuilds the three add-on projects in their usual build directories. It does not read or change `.frogpond-addons/`, restore private packages, or replace your installed `dist/`.

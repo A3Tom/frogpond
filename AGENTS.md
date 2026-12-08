@@ -26,6 +26,7 @@ The current distribution is an unpacked Manifest V3 extension. Data stays in the
 | `src/services/photos.ts` | Bundled photo selection and metadata |
 | `src/plugins/` | SDK, catalog loading, lifecycle, scoped storage, and connection broker |
 | `examples/` | Independently compiled plugins and demo data source |
+| `addons/` | In-repository add-on projects in the pnpm workspace |
 | `scripts/addons.mjs` | Local package validation, installation, removal, and restore |
 | `public/manifest.json` | Extension configuration and CSP |
 | `tests/` | Vitest and Vue interaction tests using jsdom |
@@ -52,30 +53,32 @@ The current distribution is an unpacked Manifest V3 extension. Data stays in the
 
 ## Commands
 
-Use the Node versions declared in `package.json` and npm with the existing lockfile.
+Use the supported Node versions and the pnpm version pinned in `package.json`. Install dependencies for core and the add-on workspace packages from the repository root.
 
 | Command | Purpose |
 | --- | --- |
-| `npm install` | Install repository dependencies |
-| `npm run dev` | Preview core UI on the Vite development server |
-| `npm run typecheck` | Check core and test TypeScript |
-| `npm test` | Run existing Vitest tests |
-| `npm run build` | Typecheck, build core, restore local packages, and verify extension output |
-| `npm run check` | Run tests and the complete core build |
-| `npm run examples:build` | Typecheck and independently build the four included examples |
-| `npm run examples:build -- pinned-links` | Build one supported example after the example typecheck |
-| `npm run addons:install -- /absolute/path/to/package/dist` | Install or update a compiled local package |
-| `npm run addons:list` | List durable local packages |
-| `npm run addons:remove -- package.id` | Remove a package while retaining browser-saved data |
-| `npm run addons:restore` | Restore installed packages into an existing core build |
+| `pnpm install` | Install repository dependencies |
+| `pnpm run dev` | Preview core UI on the Vite development server |
+| `pnpm run typecheck` | Check core and test TypeScript |
+| `pnpm run test` | Run existing Vitest tests |
+| `pnpm run build` | Typecheck, build core, restore local packages, and verify extension output |
+| `pnpm run check` | Run tests and the complete core build |
+| `pnpm run examples:build` | Typecheck and independently build the four included examples |
+| `pnpm run examples:build pinned-links` | Build one supported example after the example typecheck |
+| `pnpm run addons:build` | Build the examples and add-on workspace packages |
+| `pnpm --filter "./addons/curated-links" run build` | Build one workspace add-on |
+| `pnpm run addons:install /absolute/path/to/package/dist` | Install or update a compiled local package |
+| `pnpm run addons:list` | List durable local packages |
+| `pnpm run addons:remove package.id` | Remove a package while retaining browser-saved data |
+| `pnpm run addons:restore` | Restore installed packages into an existing core build |
 | `node scripts/verify-extension.mjs` | Verify the built extension, including installed packages |
-| `npm run preview` | Preview the built output with its installed catalog |
+| `pnpm run preview` | Preview the built output with its installed catalog |
 
 The example build script has a fixed list of supported names. Give a new independent plugin its own build as described in the agent guide.
 
 ## Verification proportional to the change
 
-- For core changes, run `npm run check`. Add focused behavioural coverage for meaningful new logic or regressions; reuse the existing test setup.
+- For core changes, run `pnpm run check`. Add focused behavioural coverage for meaningful new logic or regressions; reuse the existing test setup.
 - For package-only changes, run that package's typecheck/build and verify the installed artifact. Build affected repository examples with `examples:build`. A plugin iteration does not need a core rebuild or a duplicate broker/lifecycle test suite.
 - For documentation-only changes, check links, commands, and examples. Run a documented starter when adding or changing executable instructions; the core test suite is unnecessary for prose changes.
 - Check extension-specific behaviour by loading `dist` unpacked, reloading its extension card, and opening a fresh new tab. Enable packages and widgets in **Customize**. Exercise changed views, data retention, cleanup, and relevant failure cases. For shared adapters, check two connections and shared consumers.

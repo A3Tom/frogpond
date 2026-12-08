@@ -2,32 +2,32 @@
 
 [Back to the README](../README.md) · [Using Frogpond](USAGE.md) · [Release builds](RELEASES.md)
 
-Frogpond uses Vue 3, TypeScript, and Vite. Use npm with the existing lockfile and Node.js **22.18+ in the Node 22 release line, or 24.12+**, as declared in [package.json](../package.json).
+Frogpond uses Vue 3, TypeScript, and Vite. Use Node.js **22.18+ in the Node 22 release line, or 24.12+** and the pinned pnpm version. [Package manifest](../package.json) · [Install pnpm](https://pnpm.io/installation)
 
 ## Run and build
 
-From the repository root:
+Install dependencies for core and the add-ons from the repository root, then start the development server.
 
 ```sh
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 Open the URL printed by Vite. The development server uses the tracked empty package catalog. Its browser storage is separate from the installed extension.
 
 ```sh
-npm run build
+pnpm run build
 ```
 
-The build checks TypeScript, builds core into `dist`, restores installed local packages, and verifies the extension output. [Load `dist` unpacked](USAGE.md#install), then reload the extension and open a fresh new tab after each core rebuild. `npm run preview` serves the built output with its installed catalog; preview still uses separate browser storage.
+The build checks TypeScript, builds core into `dist`, restores installed local packages, and verifies the extension output. [Load `dist` unpacked](USAGE.md#install), then reload the extension and open a fresh new tab after each core rebuild. `pnpm run preview` serves the built output with its installed catalog; preview still uses separate browser storage.
 
 ## Check changes
 
 ```sh
-npm run check
+pnpm run check
 ```
 
-This runs the tests and complete core build. During development, `npm test` and `npm run typecheck` run individual checks. Tests cover workspace interactions, plugin cleanup and data retention, shared requests, and connection invalidation. `node scripts/verify-extension.mjs` checks an existing build's manifest, assets, and installed packages.
+This runs the tests and complete core build. During development, `pnpm run test` and `pnpm run typecheck` run individual checks. Tests cover workspace interactions, plugin cleanup and data retention, shared requests, and connection invalidation. `node scripts/verify-extension.mjs` checks an existing build's manifest, assets, and installed packages.
 
 For package-only changes, run that package's typecheck/build and verify its installed artifact. Documentation changes need link, command, and example checks rather than the core test suite.
 
@@ -40,18 +40,20 @@ New optional panels, widgets, and integrations should be independently built pac
 Build and install the four examples:
 
 ```sh
-npm run build
-npm run examples:build
-npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
+pnpm run build
+pnpm run examples:build
+pnpm run addons:install examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist
 ```
 
-Pinned links provides a panel and optional widget. The demo source and two consumers demonstrate sharing a connection and using a second connection to the same source. To build one supported example, use `npm run examples:build -- pinned-links`; the script has a fixed list of names and does not discover new directories.
+Pinned links provides a panel and optional widget. The demo source and two consumers demonstrate sharing a connection and using a second connection to the same source. To build one supported example, use `pnpm run examples:build pinned-links`; the script has a fixed list of names and does not discover new directories.
 
-Compile all included packages, then install them with the following commands.
+`pnpm run addons:build` builds the examples and runs each workspace add-on's build script under `addons/`. To build one workspace add-on, use `pnpm --filter "./addons/curated-links" run build`, replacing the path with the add-on's directory.
+
+To compile and install the included packages, run these commands.
 
 ```sh
-npm run addons:build
-npm run addons:install -- \
+pnpm run addons:build
+pnpm run addons:install \
   examples/pinned-links/dist examples/demo-source/dist examples/demo-items/dist examples/demo-summary/dist \
   addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source \
   addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin \
@@ -65,10 +67,10 @@ Reload the extension after installation, then enable plugins and widgets in **Cu
 Private packages can live outside this checkout. Manage a compiled package with:
 
 ```sh
-npm run addons:install -- /absolute/path/to/package/dist
-npm run addons:list
-npm run addons:remove -- package.id
-npm run addons:restore
+pnpm run addons:install /absolute/path/to/package/dist
+pnpm run addons:list
+pnpm run addons:remove package.id
+pnpm run addons:restore
 ```
 
 The installer keeps a durable, gitignored copy in `.frogpond-addons/packages/` and generates `dist/addons/` and its catalog. A core build recreates `dist` and restores those copies; it does not recompile package sources. After editing a package, rebuild and reinstall it before reloading the extension. Installing a compatible package does not require rebuilding core. Removing a package retains browser-saved data for its stable ID.

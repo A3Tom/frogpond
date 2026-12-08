@@ -32,17 +32,17 @@ Search shares the connection broker's cache and requests with the drawer. Cached
 
 ## Build and install
 
-Run these commands from the Frogpond checkout, using its supported Node version and existing npm lockfile. `npm install` at the checkout root supplies the build/test dependencies; there is no additional add-on dependency installation.
+Run these commands from the Frogpond checkout. The root `pnpm install` supplies the workspace build and test dependencies. [Development setup](../../docs/DEVELOPMENT.md)
 
 ```sh
-npm install
-npm run build
-npm --prefix addons/repository-activity run build
-npm run addons:install -- addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin addons/repository-activity/dist/pipelines-plugin
+pnpm install
+pnpm run build
+pnpm --filter "./addons/repository-activity" run build
+pnpm run addons:install addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin addons/repository-activity/dist/pipelines-plugin
 node scripts/verify-extension.mjs
 ```
 
-After the first host build, ordinary add-on updates require only the add-on build and install commands. Each output directory is independently installable. For one package, use `npm --prefix addons/repository-activity run build -- github-source` (or `local-source`, `azure-source`, `plugin`, or `pipelines-plugin`). The normal Frogpond example build script does not build these packages.
+After the first host build, ordinary add-on updates require only the add-on build and install commands. Each output directory is independently installable. For one package, use `pnpm --filter "./addons/repository-activity" run build github-source` (or `local-source`, `azure-source`, `plugin`, or `pipelines-plugin`). The normal Frogpond example build script does not build these packages.
 
 Reload the unpacked extension's card at `chrome://extensions` or `edge://extensions`, then open a fresh new tab. In **Customize**, enable **Repositories**, create connections below, and select them for the plugin. Its single icon toggles the drawer. Escape, the close button, and clicking outside close it. Side and size remain host settings in Customize.
 
@@ -85,7 +85,7 @@ node addons/repository-activity/helper/install.mjs --browser chrome --flatpak co
 flatpak override --user --talk-name=com.frogpond.Repositories com.google.Chrome
 ```
 
-Use the extension ID from **this Flatpak browser**. Registration puts the native-host manifest and a small launcher in its application directory, and installs a user D-Bus activation entry. The launcher forwards the native input/output pipes to a fixed, read-only repository scanner running on the host. It needs host `/usr/bin/python3` with PyGObject (`gi.repository.Gio`), Node, and Git; the Flatpak runtime supplies `gdbus`. No compiler or extra npm dependencies are needed.
+Use the extension ID from **this Flatpak browser**. Registration puts the native-host manifest and a small launcher in its application directory, and installs a user D-Bus activation entry. The launcher forwards the native input/output pipes to a fixed, read-only repository scanner running on the host. It needs host `/usr/bin/python3` with PyGObject (`gi.repository.Gio`), Node, and Git; the Flatpak runtime supplies `gdbus`. The helper runs directly from the checkout's source files.
 
 The only additional Flatpak permission is `com.frogpond.Repositories`. The bridge accepts the registered extension origin and starts the existing bounded scanner; it cannot run a caller-supplied command. Chrome enforces the native-host extension allowlist; D-Bus access trusts the permitted browser application, and the supplied origin is not separate authentication. The bridge starts when requested and exits after outstanding scans finish and a short idle period. Registration does not grant host filesystem access or `org.freedesktop.Flatpak` host-command access to Chrome. See [Flatpak's sandbox permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html) for the distinction.
 
@@ -148,8 +148,8 @@ The **Pipelines** plugin is a separate drawer (`pipeline.activity`). It reads Gi
 To add it to an existing installation, rebuild and install these three packages; existing connection IDs, repository preferences, and credentials stay in place:
 
 ```sh
-npm --prefix addons/repository-activity run build -- github-source azure-source pipelines-plugin
-npm run addons:install -- addons/repository-activity/dist/github-source addons/repository-activity/dist/azure-source addons/repository-activity/dist/pipelines-plugin
+pnpm --filter "./addons/repository-activity" run build github-source azure-source pipelines-plugin
+pnpm run addons:install addons/repository-activity/dist/github-source addons/repository-activity/dist/azure-source addons/repository-activity/dist/pipelines-plugin
 node scripts/verify-extension.mjs
 ```
 
@@ -183,9 +183,9 @@ The version-1 pipeline contract is defined in [shared/pipelines.ts](shared/pipel
 ## Verify
 
 ```sh
-npm --prefix addons/repository-activity test
-npm --prefix addons/repository-activity run build
-npm run check
+pnpm --filter "./addons/repository-activity" run test
+pnpm --filter "./addons/repository-activity" run build
+pnpm run check
 ```
 
 The focused checks cover source validation/authentication, pagination and independent accounts, Azure DevOps organization/project encoding and partial results, workflow/build status normalization, stage/job/step progress, concurrent runs, native cancellation, safe remote URLs, ignored/untracked files, worktrees, symlinks, framing, Windows and Unix registration artifacts, drawer consumer errors/stale results, configured-source filtering, compact row formatting, favourite persistence, and manual ordering. Core checks cover host compatibility and icon toggling/focus. Keep browser checks separate: Vite preview cannot use native messaging and is not proof of extension permissions or CSP.

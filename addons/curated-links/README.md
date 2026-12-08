@@ -4,13 +4,13 @@ An independently compiled, local Frogpond plugin (`curated.links`). **Links** op
 
 ## Build and install
 
-From the Frogpond checkout, with its existing dependencies installed and a supported Node version:
+Install the workspace dependencies with `pnpm install`, then run these commands from the Frogpond checkout.
 
 ```sh
-npm --prefix addons/curated-links run test
-npm --prefix addons/curated-links run build
-npm run build
-npm run addons:install -- addons/curated-links/dist
+pnpm --filter "./addons/curated-links" run test
+pnpm --filter "./addons/curated-links" run build
+pnpm run build
+pnpm run addons:install addons/curated-links/dist
 node scripts/verify-extension.mjs
 ```
 
@@ -56,6 +56,6 @@ Before permissions are granted, or in a Vite preview without extension APIs, cus
 
 ## Verification
 
-The package tests cover storage migration and validation, mixed link/list order, favourites and their independent order, HTTPS defaults, inline link/list creation and editing, keyboard reordering, cancellation and focus restoration, retained drafts across other-tab changes, drag/drop reparenting and invalid destinations, nested moves and deletion, naming and icon fallbacks, the saved link-opening preference in both views, settings updates and cleanup, browser permission/error/cancellation behaviour, and drawer/widget interactions. Run its build/typecheck and Frogpond's `npm run check` after host changes.
+The package tests cover storage migration and validation, mixed link/list order, favourites and their independent order, HTTPS defaults, inline link/list creation and editing, keyboard reordering, cancellation and focus restoration, retained drafts across other-tab changes, drag/drop reparenting and invalid destinations, nested moves and deletion, naming and icon fallbacks, the saved link-opening preference in both views, settings updates and cleanup, browser permission/error/cancellation behaviour, and drawer/widget interactions. Run its build/typecheck and Frogpond's `pnpm run check` after host changes.
 
 In an unpacked Chrome or Edge extension, check enabling and opening the drawer, hover **+** on a nested or collapsed list, create both links and lists inline, enter addresses without a scheme, F2 to edit, Tab from display name to address, Enter/Escape in either field, invalid-entry retry, accepting/denying page details, visited/unvisited links, saving and reloading, mixing links and lists in either order at the root and in nested lists, placing an item after an expanded list's whole branch, Alt+Up/Down reordering, dragging complete list branches into lists and back to the root, self/descendant rejection, cancelled drags, moving and deleting through the inline options, and focus restoration. Enable the widget, favourite links from different lists, reorder with dragging and the keyboard, check updates between the drawer, widget, and another tab, toggle **Open links in a new tab** in Configure and check navigation from both views, verify the favourite star is left of Edit in Manage, and check Center/Upper clock placement in narrow/short windows. With many favourites, scroll to the last tile. A development server uses the empty baseline catalog; a built preview uses different browser storage and cannot verify extension permissions or CSP.

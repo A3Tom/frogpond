@@ -90,7 +90,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return verifyExtension(args[0])
   }).catch(error => {
     console.error(`Extension verification failed: ${error.message}`)
-    console.error('Run npm run build to produce and verify the extension artifact.')
+    console.error('Run pnpm run build to produce and verify the extension artifact.')
     process.exitCode = 1
   })
 }

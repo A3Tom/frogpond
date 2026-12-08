@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
-    "build": "npm run typecheck && node build.mjs",
+    "build": "pnpm run typecheck && node build.mjs",
     "test": "vitest run --config vitest.config.ts && node --test --test-isolation=none helper/*.test.mjs",
     "helper:test": "node --test --test-isolation=none helper/*.test.mjs"
   },
   "dependencies": { "vue": "^3.5.0" },
   "devDependencies": {
+    "@types/node": "^24.0.0",
     "@vue/test-utils": "^2.4.6",
     "@vitejs/plugin-vue": "^6.0.0",
     "jsdom": "^27.0.0",
