@@ -47,7 +47,7 @@ npm run addons:install -- examples/pinned-links/dist examples/demo-source/dist e
 
 Pinned links provides a panel and optional widget. The demo source and two consumers demonstrate sharing a connection and using a second connection to the same source. To build one supported example, use `npm run examples:build -- pinned-links`; the script has a fixed list of names and does not discover new directories.
 
-To compile all eleven included packages, then install them:
+Compile all included packages, then install them with the following commands.
 
 ```sh
 npm run addons:build
@@ -56,10 +56,11 @@ npm run addons:install -- \
   addons/repository-activity/dist/github-source addons/repository-activity/dist/local-source \
   addons/repository-activity/dist/azure-source addons/repository-activity/dist/plugin \
   addons/repository-activity/dist/pipelines-plugin \
-  addons/curated-links/dist addons/fuzzy-finder/dist
+  addons/curated-links/dist addons/fuzzy-finder/dist \
+  addons/azure-resources/dist/source addons/azure-resources/dist/plugin
 ```
 
-`addons:build` compiles the four examples, five repository/pipeline packages, Links, and Fuzzy Find. Building does not install them. Reload the extension after installation, then enable plugins and widgets in **Customize**. See the [Links guide](../addons/curated-links/README.md), [Repositories/Pipelines guide](../addons/repository-activity/README.md), and [Fuzzy Find guide](../addons/fuzzy-finder/README.md) for their setup.
+Reload the extension after installation, then enable plugins and widgets in **Customize**. See the [Links guide](../addons/curated-links/README.md), [Repositories/Pipelines guide](../addons/repository-activity/README.md), [Azure Resources guide](../addons/azure-resources/README.md), and [Fuzzy Find guide](../addons/fuzzy-finder/README.md) for their setup.
 
 Private packages can live outside this checkout. Manage a compiled package with:
 
@@ -85,7 +86,7 @@ Preserve the durable store. Do not hand-edit generated catalogs or commit privat
 | [src/services/photos.ts](../src/services/photos.ts) | Photo metadata and daily selection |
 | [src/plugins/](../src/plugins/) | SDK, catalog, lifecycle, scoped storage, and shared connections |
 | [examples/](../examples/) | Independent example packages |
-| [addons/](../addons/) | Links, Repositories, Pipelines, and their sources |
+| [addons/](../addons/) | Add-on panels, search, and data sources |
 | [scripts/addons.mjs](../scripts/addons.mjs) | Package installation, removal, and restore |
 | [src/types.ts](../src/types.ts) | Shared state types |
 | [public/manifest.json](../public/manifest.json) | Extension configuration, permissions, and CSP |

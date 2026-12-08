@@ -1,0 +1,12 @@
+{
+  "name": "frogpond-azure-resources",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "build": "npm run typecheck && node build.mjs",
+    "test": "vitest run --config vitest.config.ts && node --test --test-isolation=none helper/*.test.mjs"
+  },
+  "engines": { "node": "^22.18.0 || >=24.12.0" }
+}

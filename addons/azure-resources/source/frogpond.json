@@ -1,0 +1,12 @@
+{
+  "id": "azure.resource-manager",
+  "kind": "data-source",
+  "name": "Azure Resource Manager",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "capabilities": ["azure-inventory"],
+  "fields": [
+    { "key": "tenantId", "label": "Azure tenant ID (optional)", "type": "text" }
+  ]
+}

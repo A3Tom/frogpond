@@ -59,7 +59,8 @@ test('private D-Bus activation forwards concurrent native frames, rejects other 
   let result
   try {
     result = execFileSync('dbus-run-session', ['--', '/usr/bin/python3', fileURLToPath(new URL('./flatpak-bridge-smoke.py', import.meta.url)), output, root, extensionId], {
-      env: { ...process.env, XDG_DATA_DIRS: output + ':/usr/local/share:/usr/share' },
+      // The private bus looks in XDG_DATA_HOME before XDG_DATA_DIRS for services.
+      env: { ...process.env, XDG_DATA_HOME: output, XDG_DATA_DIRS: '/usr/local/share:/usr/share' },
       timeout: 20_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     })
   } catch (error) {

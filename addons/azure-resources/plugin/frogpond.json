@@ -1,0 +1,21 @@
+{
+  "id": "az",
+  "kind": "plugin",
+  "name": "Azure Resources",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.js",
+  "styles": ["style.css"],
+  "searchable": true,
+  "defaultConnections": "all",
+  "views": {
+    "panel": {
+      "sizes": ["wide", "regular"],
+      "positions": ["right", "left"],
+      "presentation": "drawer"
+    }
+  },
+  "requires": [
+    { "sourceId": "azure.resource-manager", "capability": "azure-inventory" }
+  ]
+}

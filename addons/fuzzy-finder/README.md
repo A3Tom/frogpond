@@ -4,7 +4,7 @@ Search the data offered by other enabled Frogpond plugins from one compact searc
 
 ## Search one plugin
 
-Type `/links frogpond` to search Links or `/repos frogpond` to search Repositories. Prefixes are case insensitive. Type `/` to see the available prefixes, or find them beside each plugin in Fuzzy Find's settings. Fuzzy Find reserves `/links` and `/repos` and uses package IDs as prefixes for other searchable plugins. A prefix followed by a space and search terms queries only that source, which must be enabled and selected in Fuzzy Find. Omit the prefix to search across your selected plugins.
+Type `/links frogpond` to search Links, `/repos frogpond` to search Repositories, or `/az storage` to search Azure Resources. Prefixes are case insensitive. Type `/` to see the available prefixes, or find them beside each plugin in Fuzzy Find's settings. Fuzzy Find reserves `/links` and `/repos` and uses package IDs as prefixes for other searchable plugins. A prefix followed by a space and search terms queries only that source, which must be enabled and selected in Fuzzy Find. Omit the prefix to search across your selected plugins. [Azure Resources setup](../azure-resources/README.md)
 
 ## Build and install
 

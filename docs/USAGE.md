@@ -34,7 +34,8 @@ Installed plugins start disabled. In **Customize → Plugins**, expand a plugin'
 
 - [Links](../addons/curated-links/README.md): quick links, nested lists, custom names, and a favourites widget.
 - [Repositories and Pipelines](../addons/repository-activity/README.md): GitHub, local repository activity, and Azure DevOps, with separate named connections. See that guide for tokens, pipeline permissions, and the local helper.
-- [Fuzzy Find](../addons/fuzzy-finder/README.md): search Links and Repositories together, with independent search toggles, a custom shortcut, and an optional search box below the clock.
+- [Azure Resources](../addons/azure-resources/README.md): browse subscriptions, resource groups, and resources using your local Azure CLI sign-in.
+- [Fuzzy Find](../addons/fuzzy-finder/README.md): search enabled providers together, or scope to one with `/links`, `/repos`, or `/az`. Set a custom shortcut and optionally show a search box below the clock.
 - The [development guide](DEVELOPMENT.md#local-packages) covers installing packages and trying the included examples.
 
 Repositories and Pipelines use all configured compatible connections by default. Each plugin's section lets you select specific connections; existing nonempty selections are retained. Add or edit shared connections under **Customize → Connections**.
@@ -66,6 +67,6 @@ The JSON format is `frogpond-config`, version `1`. `workspace` contains settings
 
 ## Browser permissions
 
-The [Manifest V3 configuration](../public/manifest.json) declares access to `api.github.com` and `dev.azure.com` for optional repository and pipeline connections, plus `nativeMessaging` for the separately registered local helper. The helper runs on demand. Its [setup guide](../addons/repository-activity/README.md#local-helper-setup) covers Windows, Linux, and macOS.
+The [Manifest V3 configuration](../public/manifest.json) declares access to `api.github.com` and `dev.azure.com` for optional repository and pipeline connections, plus `nativeMessaging` for the separately registered local helpers. The helpers run on demand. The setup guides cover Windows, Linux, and macOS. [Local repositories](../addons/repository-activity/README.md#local-helper-setup) · [Azure Resources](../addons/azure-resources/README.md)
 
 Links can request optional `history` and `favicon` access through **Use browser page details**, to show visited page titles and cached favicons. Without that access, or for unvisited pages, it uses placeholder icons and URLs unless you supply names. The baseline clock, photos, and tasks do not use these permissions.
